@@ -1,7 +1,7 @@
 // TvStreamer background worker: watches network traffic for video streams, and sends them to the TV.
 import {
   classify, cookieDomainsFor, cookieMatchesHost, describe, forwardableHeaders, hostOf,
-  isMediaRequest, looksLikeLicense, pickStream,
+  isMediaRequest, looksLikeLicense, pickStream, resolveRedirects, sessionHeaders,
 } from "./lib/streams.js";
 import { TvClient, pairWithTv } from "./lib/tv.js";
 
@@ -25,7 +25,7 @@ async function tabState(tabId) {
   if (!tabCache.has(tabId)) {
     const key = `tab:${tabId}`;
     const stored = (await chrome.storage.session.get(key))[key];
-    if (!tabCache.has(tabId)) tabCache.set(tabId, stored || { streams: [], hosts: [], license: null });
+    if (!tabCache.has(tabId)) tabCache.set(tabId, stored || { streams: [], hosts: [], sessions: {}, license: null });
   }
   return tabCache.get(tabId);
 }
@@ -36,7 +36,7 @@ function saveTab(tabId) {
 }
 
 function resetTab(tabId) {
-  tabCache.set(tabId, { streams: [], hosts: [], license: null });
+  tabCache.set(tabId, { streams: [], hosts: [], sessions: {}, license: null });
   chrome.storage.session.remove(`tab:${tabId}`);
 }
 
@@ -50,6 +50,19 @@ async function recordStream(tabId, url, kind, headers) {
     if (state.streams.length > MAX_STREAMS) state.streams.shift();
   }
   addHost(state, hostOf(url));
+  saveTab(tabId);
+}
+
+/** Keeps the latest headers (cookies included) the browser sent to each server that served video. */
+async function recordSession(tabId, host, requestHeaders) {
+  if (!host) return;
+  const state = await tabState(tabId);
+  state.sessions ||= {};
+  const headers = sessionHeaders(requestHeaders);
+  if (JSON.stringify(state.sessions[host]) === JSON.stringify(headers)) return;
+  state.sessions[host] = headers;
+  const hosts = Object.keys(state.sessions);
+  if (hosts.length > MAX_HOSTS) delete state.sessions[hosts[0]];
   saveTab(tabId);
 }
 
@@ -81,7 +94,12 @@ chrome.webRequest.onBeforeSendHeaders.addListener(
 chrome.webRequest.onHeadersReceived.addListener(
   (d) => {
     if (d.tabId < 0) return;
-    if (d.statusCode >= 300 && d.statusCode < 400) return; // wait for the redirect target
+    if (d.statusCode >= 300 && d.statusCode < 400) {
+      // Keep this hop's session too, then wait for the redirect target.
+      const hop = pendingRequests.get(d.requestId);
+      if (hop && (d.type === "media" || isMediaRequest(d.url))) recordSession(d.tabId, hostOf(d.url), hop.headers);
+      return;
+    }
     const req = pendingRequests.get(d.requestId);
     pendingRequests.delete(d.requestId);
     if (d.statusCode >= 400) return;
@@ -92,12 +110,29 @@ chrome.webRequest.onHeadersReceived.addListener(
     } else if (isMediaRequest(d.url, contentType)) {
       tabState(d.tabId).then((state) => { if (addHost(state, hostOf(d.url))) saveTab(d.tabId); });
     }
+    if ((kind || isMediaRequest(d.url, contentType)) && req) recordSession(d.tabId, hostOf(d.url), req.headers);
   },
   filter,
   ["responseHeaders"],
 );
 
 chrome.webRequest.onErrorOccurred.addListener((d) => pendingRequests.delete(d.requestId), filter);
+
+// Remember where video requests were redirected, so the TV can skip straight to the final address.
+chrome.webRequest.onBeforeRedirect.addListener(
+  (d) => {
+    if (d.tabId < 0 || !d.redirectUrl) return;
+    if (d.type !== "media" && !isMediaRequest(d.url) && !classify(d.url)) return;
+    tabState(d.tabId).then((state) => {
+      state.redirects ||= {};
+      state.redirects[d.url] = d.redirectUrl;
+      const keys = Object.keys(state.redirects);
+      if (keys.length > 50) delete state.redirects[keys[0]];
+      saveTab(d.tabId);
+    });
+  },
+  filter,
+);
 
 // A new page in the tab: forget the old page's streams.
 chrome.webRequest.onBeforeRequest.addListener(
@@ -189,11 +224,23 @@ async function tvClient() {
   return new TvClient(s.tvBase, s.token);
 }
 
+/**
+ * Cookies for a domain, including partitioned ones: a video player embedded from another site
+ * keeps its cookies in a separate partition that a plain getAll() leaves out.
+ */
+async function allCookies(domain) {
+  try {
+    return await chrome.cookies.getAll({ domain, partitionKey: {} });
+  } catch {
+    return chrome.cookies.getAll({ domain }); // browsers without cookie partitioning
+  }
+}
+
 async function collectCookies(hosts) {
   const byKey = new Map();
   for (const host of new Set(hosts.filter(Boolean))) {
     for (const domain of cookieDomainsFor(host)) {
-      for (const c of await chrome.cookies.getAll({ domain })) {
+      for (const c of await allCookies(domain)) {
         if (!cookieMatchesHost(host, c)) continue;
         byKey.set(`${c.name}|${c.domain}|${c.path}`, {
           name: c.name, value: c.value, domain: c.domain, path: c.path, hostOnly: c.hostOnly, secure: c.secure,
@@ -226,6 +273,13 @@ async function sendTab(tab, { streamUrl, mode = "replace", slot } = {}) {
   if (!stream) {
     throw new Error("No video stream found on this page yet. Start the video playing for a few seconds, then try again.");
   }
+  // If the browser was redirected (e.g. from a protected link to a CDN), send the final address:
+  // the first hop may be behind a bot check that only a real browser passes.
+  const finalUrl = resolveRedirects(stream.url, state.redirects);
+  if (finalUrl !== stream.url) {
+    const seen = state.streams.find((s) => s.url === finalUrl);
+    stream = { url: finalUrl, kind: seen?.kind || classify(finalUrl) || stream.kind, headers: { ...stream.headers, ...seen?.headers } };
+  }
 
   const headers = { ...stream.headers };
   if (!Object.keys(headers).some((h) => h.toLowerCase() === "referer") && tab.url) headers.Referer = tab.url;
@@ -238,6 +292,8 @@ async function sendTab(tab, { streamUrl, mode = "replace", slot } = {}) {
     userAgent: navigator.userAgent,
     headers,
     cookies: await collectCookies([hostOf(stream.url), ...state.hosts]),
+    // Exactly what the browser sent to each video server (cookies included). The TV replays it.
+    hostHeaders: state.sessions || {},
     startPosition: video && !video.live ? video.time : 0,
     live: !!video?.live,
   };
@@ -317,8 +373,12 @@ const handlers = {
       tvBase: s.tvBase,
       tvName: s.tvName,
       video,
-      streams: state.streams.map((st) => ({ url: st.url, kind: st.kind, label: describe(st) })).reverse(),
-      picked: video && /^https?:/i.test(video.src) ? video.src : picked?.url || null,
+      // List and pre-select final addresses: links that only redirect are what the TV can't use.
+      streams: state.streams
+        .filter((st) => !state.redirects?.[st.url])
+        .map((st) => ({ url: st.url, kind: st.kind, label: describe(st) }))
+        .reverse(),
+      picked: resolveRedirects(video && /^https?:/i.test(video.src) ? video.src : picked?.url || null, state.redirects) || null,
     };
   },
   pair: ({ address, pin }) => pairWithTv(address, pin),

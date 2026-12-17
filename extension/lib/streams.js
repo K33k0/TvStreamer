@@ -54,6 +54,35 @@ export function forwardableHeaders(requestHeaders = []) {
   return out;
 }
 
+// Headers the TV's HTTP stack sets itself, or that only make sense for one request.
+const NOT_SESSION = new Set([
+  "host", "range", "content-length", "content-type", "connection", "accept-encoding", "user-agent",
+  "if-none-match", "if-modified-since", "if-range", "priority", "pragma", "cache-control",
+]);
+
+/**
+ * The browser's whole session for one server: every header it sent, including the Cookie
+ * header exactly as sent and the sec-* headers some CDNs check.
+ */
+export function sessionHeaders(requestHeaders = []) {
+  const out = {};
+  for (const { name, value } of requestHeaders) {
+    if (value === undefined || NOT_SESSION.has(name.toLowerCase())) continue;
+    out[name] = value;
+  }
+  return out;
+}
+
+/**
+ * Follows redirects the browser already took (from -> to), so the TV can go straight to the
+ * final address. Useful when the first hop is behind a bot check the TV can't pass.
+ */
+export function resolveRedirects(url, redirects = {}, maxHops = 5) {
+  let current = url;
+  for (let i = 0; i < maxHops && redirects[current] && redirects[current] !== url; i++) current = redirects[current];
+  return current;
+}
+
 /**
  * Picks the stream most likely to be the main video.
  * Players load a master playlist and then its variants from the same host, so take the most

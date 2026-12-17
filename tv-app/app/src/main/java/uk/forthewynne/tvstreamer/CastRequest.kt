@@ -27,6 +27,8 @@ data class CastRequest(
     val userAgent: String?,
     val headers: Map<String, String>,
     val cookies: List<BrowserCookie>,
+    /** Every header the browser last sent to each video server (by host), cookies included. */
+    val hostHeaders: Map<String, Map<String, String>>,
     /** Where to start, in seconds; ignored for live streams. */
     val startPosition: Double,
     val live: Boolean,
@@ -63,6 +65,9 @@ data class CastRequest(
                 userAgent = json.optString("userAgent").ifEmpty { null },
                 headers = json.optJSONObject("headers").toStringMap(),
                 cookies = cookies,
+                hostHeaders = json.optJSONObject("hostHeaders")?.let { obj ->
+                    obj.keys().asSequence().associate { host -> host.lowercase() to obj.optJSONObject(host).toStringMap() }
+                } ?: emptyMap(),
                 startPosition = json.optDouble("startPosition", 0.0).let { if (it.isNaN()) 0.0 else it },
                 live = json.optBoolean("live", false),
                 drm = drm,
