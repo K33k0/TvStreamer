@@ -18,6 +18,11 @@ class Pairing(context: Context) {
     val pin: String
         @Synchronized get() = prefs.getString(KEY_PIN, null) ?: newPin()
 
+    /** Stays the same for this install, so a browser can find the TV again if its IP address changes. */
+    val deviceId: String
+        @Synchronized get() = prefs.getString(KEY_ID, null)
+            ?: UUID.randomUUID().toString().also { prefs.edit().putString(KEY_ID, it).apply() }
+
     @Synchronized
     fun newPin(): String {
         val pin = String.format("%04d", random.nextInt(10_000))
@@ -66,6 +71,7 @@ class Pairing(context: Context) {
     private companion object {
         const val KEY_PIN = "pin"
         const val KEY_TOKENS = "tokens"
+        const val KEY_ID = "device_id"
         const val MAX_FAILURES = 5
         const val LOCK_MS = 60_000L
     }

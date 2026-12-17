@@ -62,6 +62,7 @@ class CastServer(
                     .put("app", "TvStreamer")
                     .put("version", BuildConfigInfo.versionName(context))
                     .put("name", deviceName())
+                    .put("id", pairing.deviceId)
                     .put("paired", pairing.isValid(token(session)))
             )
             "/pair" -> {

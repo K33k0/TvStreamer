@@ -45,7 +45,7 @@ Open **TvStreamer** on the TV. It shows the TV's address and a 4-digit PIN. Afte
 
 ### 3. Pair
 
-Click the TvStreamer icon and type the address and PIN shown on the TV. It connects as soon as the PIN is in. You only do this once. To switch TV later, click the TV's name at the top of the popup and choose **Use a different TV**.
+Click the TvStreamer icon. It searches your network and lists the TVs it finds: pick yours and type the PIN shown on the TV. If it doesn't find the TV, choose **Not listed?** and type the address the TV shows. It connects as soon as the PIN is in. You only do this once, even if the TV's address changes later. To switch TV later, click the TV's name at the top of the popup and choose **Use a different TV**.
 
 ## Usage
 

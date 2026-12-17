@@ -19,8 +19,16 @@ export async function pairWithTv(address, pin) {
   const info = await client.info();
   if (info.app !== "TvStreamer") throw new Error("That address isn't a TvStreamer TV.");
   const { token } = await client.pair(String(pin || "").trim());
-  await chrome.storage.local.set({ tvBase: base, token, tvName: info.name || "TV" });
+  await chrome.storage.local.set({ tvBase: base, token, tvName: info.name || "TV", tvId: info.id || "" });
   return { tvBase: base, tvName: info.name };
+}
+
+/** Thrown when nothing answers at the TV's address (as opposed to the TV answering with an error). */
+export class UnreachableError extends Error {
+  constructor(base) {
+    super(`Can't reach the TV at ${base}. Is the TvStreamer app installed and the TV on the same network?`);
+    this.unreachable = true;
+  }
 }
 
 export class TvClient {
@@ -43,8 +51,8 @@ export class TvClient {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: ctrl.signal,
       });
-    } catch (e) {
-      throw new Error(`Can't reach the TV at ${this.base}. Is the TvStreamer app installed and the TV on the same network?`);
+    } catch {
+      throw new UnreachableError(this.base);
     } finally {
       clearTimeout(timer);
     }

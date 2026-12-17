@@ -1,4 +1,5 @@
 import { pairWithTv } from "./lib/tv.js";
+import { scan, subnetsToSearch } from "./lib/discover.js";
 import { classify, describe } from "./lib/streams.js";
 
 const $ = (id) => document.getElementById(id);
@@ -51,6 +52,7 @@ const ICONS = {
   sound: "M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z",
   muted: "M3 9v6h4l5 5V4L7 9zm13.6 3 2.7-2.7-1.4-1.4-2.7 2.7-2.7-2.7-1.4 1.4 2.7 2.7-2.7 2.7 1.4 1.4 2.7-2.7 2.7 2.7 1.4-1.4z",
   laptop: "M4 5h16v10H4zm-2 12h20v2H2z",
+  tv: "M3 5h18v12H3zm2 2v8h14V7zm3 12h8v2H8z",
 };
 
 function icon(name) {
@@ -118,10 +120,11 @@ async function showView() {
   $("tv-menu").hidden = !paired;
   if (!paired) {
     clearInterval(pollTimer);
-    if (s.lastAddress && !$("address").value) $("address").value = s.lastAddress;
-    ($("address").value ? $("pin") : $("address")).focus();
+    findTvs(s.lastAddress);
     return false;
   }
+  scanAbort?.abort();
+  scanAbort = null;
   $("tv-name").textContent = s.tvName || "TV";
   $("tv-address").textContent = `Connected to ${s.tvBase.replace(/^https?:\/\//, "")}`;
   return true;
@@ -383,9 +386,68 @@ $("forget").addEventListener("click", () => run($("forget"), async () => {
   await render();
 }));
 
+// ---------- Finding and pairing with a TV ----------
+
+let scanAbort = null;
+let foundTvs = [];
+let pickedBase = "";
+
+const shortAddress = (base) => base.replace(/^http:\/\//, "").replace(/:8765$/, "");
+
+function renderTvList() {
+  $("tv-list").replaceChildren(...foundTvs.map((tv) => el("button", {
+    type: "button",
+    attrs: { role: "radio", "aria-checked": String(tv.base === pickedBase) },
+    onclick: () => pickTv(tv.base),
+  }, icon("tv"), el("span", { className: "name", textContent: tv.name || "TV" }),
+  el("span", { className: "addr", textContent: shortAddress(tv.base) }))));
+}
+
+function pickTv(base) {
+  pickedBase = base;
+  $("address").value = shortAddress(base);
+  renderTvList();
+  $("pin").focus();
+}
+
+/** Searches the network for TVs and lists them as they turn up; picks the first one found. */
+async function findTvs(lastAddress) {
+  if (scanAbort) return; // already searching
+  scanAbort = new AbortController();
+  const signal = scanAbort.signal;
+  foundTvs = [];
+  renderTvList();
+  $("scan-status").textContent = "Looking for TVs on your network…";
+  await scan(await subnetsToSearch(lastAddress ? [lastAddress] : []), {
+    firstHost: lastAddress,
+    signal,
+    onFound: (tv) => {
+      if (foundTvs.some((t) => t.base === tv.base)) return;
+      foundTvs.push(tv);
+      if (!pickedBase) pickTv(tv.base);
+      else renderTvList();
+      $("scan-status").textContent = "Still looking for others…";
+    },
+  });
+  if (signal.aborted) return;
+  scanAbort = null;
+  const n = foundTvs.length;
+  $("scan-status").replaceChildren(
+    n === 0 ? "No TV found. Check TvStreamer is open on the TV and it's on the same Wi-Fi."
+      : n === 1 ? "Found your TV." : `Found ${n} TVs. Pick yours.`,
+    " ",
+    el("button", { type: "button", className: "link", textContent: "Search again", onclick: () => findTvs(lastAddress) }));
+  if (!n) $("manual").open = true;
+}
+
 // Pairing: connects as soon as the fourth PIN digit is typed.
 async function pair(btn) {
   await run(btn, async () => {
+    if (!$("address").value.trim()) {
+      $("manual").open = true;
+      $("address").focus();
+      throw new Error("Pick your TV, or type the address it shows.");
+    }
     const r = await pairWithTv($("address").value, $("pin").value);
     say(`Connected to ${r.tvName || "the TV"}.`);
     await render();

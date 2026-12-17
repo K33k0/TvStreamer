@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The extension finds TvStreamer TVs on your network: pick yours from the list and type the
+  PIN, no address needed. If the router gives the TV a new address later, the extension finds
+  it again by itself.
+
 ## [0.3.0] - 2026-12-17
 
 ### Changed
