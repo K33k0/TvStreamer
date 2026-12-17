@@ -44,6 +44,16 @@ class CastServer(
         )
     }
 
+    /** The name the owner gave this TV (e.g. "Living room Fire TV"), else the model code. */
+    private fun deviceName(): String {
+        val resolver = context.contentResolver
+        return listOf(
+            { android.provider.Settings.Global.getString(resolver, "device_name") },
+            { android.provider.Settings.Secure.getString(resolver, "bluetooth_name") },
+        ).firstNotNullOfOrNull { read -> runCatching(read).getOrNull()?.takeIf { it.isNotBlank() } }
+            ?: android.os.Build.MODEL
+    }
+
     private fun route(session: IHTTPSession): Response {
         val path = session.uri.trimEnd('/')
         when (path) {
@@ -51,7 +61,7 @@ class CastServer(
                 JSONObject()
                     .put("app", "TvStreamer")
                     .put("version", BuildConfigInfo.versionName(context))
-                    .put("name", android.os.Build.MODEL)
+                    .put("name", deviceName())
                     .put("paired", pairing.isValid(token(session)))
             )
             "/pair" -> {

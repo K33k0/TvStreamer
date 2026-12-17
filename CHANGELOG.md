@@ -11,6 +11,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The TV app APK is signed with a fixed release key, so future releases install over the
   previous one and keep your pairing. Upgrading from 0.1.0 still needs an uninstall first.
+- Simpler extension popup. Sending this tab's video comes first, with one big **Play on TV**
+  button: one click when nothing else is on the TV. Screens on the TV are picked with
+  buttons showing where each sits, instead of a dropdown, and the button says where the video
+  will go.
+- The stream list is tucked under **Wrong video?**, with the best guess marked.
+- Each screen's card is a compact remote: drag the bar to seek, icon buttons for play/pause
+  and skipping, a speaker to move the sound, and the queue folded into **Up next**.
+- Pairing connects as soon as the fourth PIN digit is typed. The TV's name at the top opens
+  **Use a different TV**, which remembers the last address.
+- Messages appear under the header, and confirmations clear themselves. The popup keeps
+  checking the page until a video turns up, so there's no need to reopen it.
+- The TV reports the name set in its settings (e.g. "Living room Fire TV") rather than its
+  model code, and its on-screen instructions match the new popup.
 
 ## [0.2.0] - 2026-12-17
 

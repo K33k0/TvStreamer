@@ -45,17 +45,17 @@ Open **TvStreamer** on the TV. It shows the TV's address and a 4-digit PIN. Afte
 
 ### 3. Pair
 
-Click the TvStreamer icon, enter the address and PIN shown on the TV, and click **Pair with TV**. You only do this once.
+Click the TvStreamer icon and type the address and PIN shown on the TV. It connects as soon as the PIN is in. You only do this once. To switch TV later, click the TV's name at the top of the popup and choose **Use a different TV**.
 
 ## Usage
 
-- **Send:** start a video playing, then click the TvStreamer icon and **Send to TV**. You can also press **Alt+Shift+T**, or right-click the page and choose **Send video to TV**.
-- **Split screen:** once something is playing, the popup's **Send to** list offers each screen on the TV and **New screen (split the TV)**. Up to four videos show at once: one fills the TV, two sit side by side, three or four share a 2×2 grid. While screens share the TV, each plays at lower quality so the TV can keep up.
-- **Sound:** only one screen plays sound, outlined in pink. Press **Sound here** on a screen's card in the popup, or use the TV remote's arrow keys. On the remote, **OK** shows that screen's controls and **Back** closes it.
-- **Queue:** choose a screen in **Send to** and press **Add to queue**. That screen plays the video when its current one ends. Each screen's card lists its queue, with **Next** to skip ahead and **×** to remove a video. The right-click menu also has **Add video to TV queue** and **Send video to a new TV screen**.
-- **Control:** each screen has a card in the popup that works as a remote: back 10 s, play/pause, forward 30 s, close. **Stop everything on the TV** closes all screens.
+- **Send:** start a video playing, then click the TvStreamer icon and **Play on TV**. You can also press **Alt+Shift+T**, or right-click the page and choose **Send video to TV**.
+- **Split screen:** once something is playing, the popup shows a button for each screen on the TV, each with a small picture of where it sits, plus **New**. Pick one and the main button says where the video will go (**Play on screen 2**, **Play on a new screen**). Up to four videos show at once: one fills the TV, two sit side by side, three or four share a 2×2 grid. While screens share the TV, each plays at lower quality so the TV can keep up.
+- **Sound:** only one screen plays sound, outlined in pink. Click the speaker on a screen's card in the popup, or use the TV remote's arrow keys. On the remote, **OK** shows that screen's controls and **Back** closes it.
+- **Queue:** pick a screen and press **Add to queue**. That screen plays the video when its current one ends. A screen's card shows **Up next**; open it to remove videos, or press the skip button to jump ahead. The right-click menu also has **Add video to TV queue** and **Send video to a new TV screen**.
+- **Control:** each screen has a card in the popup that works as a remote: drag the bar to seek, back 10 s, play/pause, forward 30 s, and × to close. **Stop all** closes every screen.
 - **Bring back:** **Bring back** on a screen's card closes that screen and carries on in the browser from the same point. **Alt+Shift+B** does this for the screen with sound.
-- **Wrong stream?** If a page has loaded several streams (an advert, say), the popup shows a **Stream** list. Pick the right one before sending.
+- **Wrong video?** If a page has loaded several streams (an advert, say), open **Wrong video?** under the Play button and pick the right one before sending.
 - **Forget browsers:** **Forget paired browsers** on the TV unpairs every browser and makes a new PIN.
 
 ### What works and what doesn't
