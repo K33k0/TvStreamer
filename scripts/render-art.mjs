@@ -1,4 +1,4 @@
-﻿// Renders art/icon.svg and art/banner.svg into the PNGs the TV app and the extension use.
+// Renders art/icon.svg and art/banner.svg into the PNGs the TV app and the extension use.
 // Drives a Chromium browser (Brave, Chrome or Edge) over the DevTools protocol so gradients
 // and fonts render exactly. Needs Node 22+ (built-in WebSocket).
 //   node scripts/render-art.mjs

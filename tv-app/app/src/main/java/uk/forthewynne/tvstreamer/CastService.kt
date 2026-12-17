@@ -1,4 +1,4 @@
-﻿package uk.forthewynne.tvstreamer
+package uk.forthewynne.tvstreamer
 
 import android.app.Notification
 import android.app.NotificationChannel

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "TvStreamer",
   "short_name": "TvStreamer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Send the video you're watching to your Android TV or Fire TV. The TV streams it directly, like picture-in-picture on the big screen. By For The Wynne.",
   "author": "For The Wynne",
   "minimum_chrome_version": "116",

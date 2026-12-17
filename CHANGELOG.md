@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-17
+
 ### Added
 
 - Split screen: show up to four videos on the TV at once. One fills the screen, two sit side
@@ -54,5 +56,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Send video to TV" menu item.
 - Stream picker for pages that load more than one stream, such as an advert before the video.
 
-[Unreleased]: https://github.com/K33k0/TvStreamer/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/K33k0/TvStreamer/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/K33k0/TvStreamer/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/K33k0/TvStreamer/releases/tag/v0.1.0
