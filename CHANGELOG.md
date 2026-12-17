@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The connection between the browser and the TV is encrypted. Pairing agrees a key (ECDH on
+  P-384), and every call after it, with your cookies, stream addresses and titles, is sealed
+  with AES-256-GCM. Replayed or altered messages are refused. Browsers paired with an older
+  version switch over by themselves; then the TV refuses their unencrypted calls.
+
 ### Added
 
 - Next episode: when a video on the TV nears its end, TvStreamer moves its tab on to the next

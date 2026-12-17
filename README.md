@@ -82,7 +82,10 @@ If the TV can't play a stream, it shows the error, and the popup shows it too.
 ### Security
 
 - Only browsers that know the TV's PIN can send it anything. After 5 wrong PINs, pairing locks for a minute.
-- Your cookies for the stream's hosts are sent to the TV over your home network without encryption. Use TvStreamer only on networks you trust.
+- Everything the browser sends the TV after pairing is encrypted: cookies, headers, stream addresses, titles, and the TV's replies. When you pair, the browser and TV agree a key (ECDH on P-384); it never crosses the network. Each message is sealed with AES-256-GCM for one endpoint and refused if it is changed or sent again.
+- Browsers paired with an older version switch to encryption by themselves the first time they talk to the updated TV. After that the TV refuses unencrypted calls from them.
+- Pairing itself is the weak moment: someone able to intercept and alter traffic on your network while you pair could put themselves in the middle. A 4-digit PIN can't fully prevent that. Pair on a network you trust; afterwards, watching the network shows nothing useful.
+- `/info` (the TV's name, version and id, used to find it) is not encrypted.
 - The TV app listens on port 8765 on your local network.
 
 ## Development
@@ -111,10 +114,13 @@ After changing the extension, click the reload icon on its card in the extension
 
 The extension talks to the TV over HTTP on port 8765. Everything except `/info` and `/pair` needs `Authorization: Bearer <token>`.
 
+After pairing, calls are encrypted (`Seal.kt` on the TV, `lib/seal.js` in the extension). `/pair` takes the browser's raw P-384 public key as `key` (base64) and returns the TV's; HKDF-SHA256 of the ECDH secret (salt `TvStreamer`, info `seal v1 <token>`) gives the AES-256-GCM key. Every call below is then a `POST` with `Content-Type: application/x-tvstreamer-sealed` and body `{iv, data}`, sealing `{ts, body}` with associated data `<token>\n<path>`. The reply is sealed the same way with `<token>\n<path>\nreply\n<iv>`. A browser paired without a key calls `POST /pair/upgrade` `{key}` once to get one. The tables show the contents.
+
 | Method | Path | Body | Returns |
 | --- | --- | --- | --- |
-| GET | `/info` | | `{app, version, name, paired}` |
-| POST | `/pair` | `{pin}` | `{token}` |
+| GET | `/info` | | `{app, version, name, id, paired, sealed}` |
+| POST | `/pair` | `{pin, key?}` | `{token, key?}` |
+| POST | `/pair/upgrade` | `{key}` | `{key}` |
 | POST | `/play` | `{url, mimeType?, title, pageUrl, userAgent, headers, cookies[], startPosition, live, drm?, mode?, slot?}` | `{ok, slot}` |
 | POST | `/control` | `{action, slot?, value?}` | status |
 | GET | `/status` | | `{screens[], audioSlot, maxScreens}` plus the fields of the screen with sound |

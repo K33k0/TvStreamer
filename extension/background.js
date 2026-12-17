@@ -247,7 +247,7 @@ async function controlPageVideo(tabId, frameId, action, value) {
 // ---------- Settings and the TV ----------
 
 async function settings() {
-  return (await chrome.storage.local.get({ tvBase: "", token: "", tvName: "", tvId: "" }));
+  return (await chrome.storage.local.get({ tvBase: "", token: "", tvKey: "", tvName: "", tvId: "" }));
 }
 
 /**
@@ -257,7 +257,8 @@ async function settings() {
 async function tvClient() {
   const s = await settings();
   if (!s.tvBase || !s.token) throw new Error("Pair with your TV first: open the TvStreamer popup.");
-  const client = new TvClient(s.tvBase, s.token);
+  const client = new TvClient(s.tvBase, s.token, s.tvKey);
+  if (!s.tvKey) await upgradeToSealed(client);
   const request = client.request.bind(client);
   client.request = async (...args) => {
     try {
@@ -271,6 +272,23 @@ async function tvClient() {
     }
   };
   return client;
+}
+
+let upgradeTried = false;
+
+/**
+ * A browser paired before encryption agrees a key with the TV the first time it talks to it, and
+ * then only talks encrypted. A TV too old to encrypt is tried again when the extension restarts.
+ */
+async function upgradeToSealed(client) {
+  if (upgradeTried) return;
+  upgradeTried = true;
+  try {
+    const key = await client.upgrade();
+    if (key) await chrome.storage.local.set({ tvKey: key });
+  } catch {
+    upgradeTried = false; // the TV was unreachable: try again next time
+  }
 }
 
 const RELOCATE_COOLDOWN_MS = 60_000;
@@ -659,7 +677,7 @@ const handlers = {
   },
   pair: ({ address, pin }) => pairWithTv(address, pin),
   async forget() {
-    await chrome.storage.local.remove(["tvBase", "token", "tvName", "tvId"]);
+    await chrome.storage.local.remove(["tvBase", "token", "tvKey", "tvName", "tvId"]);
     return {};
   },
   async send({ tabId, streamUrl, mode, slot }) {
