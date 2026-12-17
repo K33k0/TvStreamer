@@ -148,6 +148,10 @@ See [SECURITY.md](SECURITY.md).
 
 TvStreamer by For The Wynne. Brand guidelines and assets are in [brand/](brand/BRAND.md).
 
+## Support
+
+Enjoying TvStreamer? [Buy me a coffee on Ko-fi](https://ko-fi.com/ftwynne).
+
 ## License
 
 Proprietary — all rights reserved. See [LICENSE](LICENSE).

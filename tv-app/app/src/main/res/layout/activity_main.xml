@@ -105,4 +105,12 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="32dp"
         android:text="@string/reset_pairing" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="32dp"
+        android:text="@string/support"
+        android:textColor="@color/muted_light"
+        android:textSize="16sp" />
 </LinearLayout>

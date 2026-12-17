@@ -16,4 +16,5 @@
     <string name="update_downloading">Downloading update… %1$d%%</string>
     <string name="update_failed">Couldn\'t update: %1$s</string>
     <string name="update_allow">To update, allow TvStreamer to install apps: Settings &gt; My Fire TV &gt; Developer options &gt; Install unknown apps &gt; TvStreamer. Then press Update again.</string>
+    <string name="support">Enjoying TvStreamer? Buy me a coffee at ko-fi.com/ftwynne</string>
 </resources>
