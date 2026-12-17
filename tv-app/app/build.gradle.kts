@@ -16,11 +16,31 @@ android {
         versionName = "0.2.0"
     }
 
+    // Release signing key: from environment variables (CI) or Gradle properties
+    // (~/.gradle/gradle.properties locally). Releases must all use the same key, or Android
+    // refuses to install one over another and users have to uninstall (losing pairing).
+    fun signingValue(name: String): String? =
+        System.getenv(name)?.takeIf { it.isNotBlank() } ?: (project.findProperty(name) as String?)
+    val releaseKeystore = signingValue("TVSTREAMER_KEYSTORE")
+
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = signingValue("TVSTREAMER_KEYSTORE_PASSWORD")
+                keyAlias = signingValue("TVSTREAMER_KEY_ALIAS")
+                keyPassword = signingValue("TVSTREAMER_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Sideloaded builds are signed with the debug key so they install without setup.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without the release key (e.g. a contributor's machine) fall back to the debug key,
+            // so assembleRelease still works; such APKs can't upgrade official releases.
+            signingConfig = if (releaseKeystore != null) signingConfigs.getByName("release")
+                else signingConfigs.getByName("debug")
         }
     }
 

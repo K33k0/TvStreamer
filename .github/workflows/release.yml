@@ -38,6 +38,26 @@ jobs:
           java-version: "17"
           cache: gradle
 
+      - name: Set up release signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.TVSTREAMER_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.TVSTREAMER_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.TVSTREAMER_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.TVSTREAMER_KEY_PASSWORD }}
+        run: |
+          # Every release must be signed with the same key, or it can't upgrade the last one.
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Release signing secrets are missing (TVSTREAMER_KEYSTORE_B64, TVSTREAMER_KEYSTORE_PASSWORD, TVSTREAMER_KEY_ALIAS, TVSTREAMER_KEY_PASSWORD)"
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          {
+            echo "TVSTREAMER_KEYSTORE=$RUNNER_TEMP/release.jks"
+            echo "TVSTREAMER_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "TVSTREAMER_KEY_ALIAS=$KEY_ALIAS"
+            echo "TVSTREAMER_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
       - name: Build TV app and extension
         run: |
           version="${GITHUB_REF_NAME#v}"

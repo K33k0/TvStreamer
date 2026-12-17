@@ -29,10 +29,10 @@ adb connect <tv-ip>:5555
 ```
 
 ```powershell
-adb install -r TvStreamer-0.1.0.apk
+adb install -r TvStreamer-0.2.0.apk
 ```
 
-Accept the debugging prompt on the TV the first time. On Android TV, use the same commands after turning on developer options and USB debugging.
+Accept the debugging prompt on the TV the first time. Releases from 0.2.0 on are signed with the same key, so `adb install -r` upgrades in place and keeps your pairing. If you have 0.1.0 or a build you made yourself, uninstall it first (`adb uninstall uk.forthewynne.tvstreamer`) and pair again. On Android TV, use the same commands after turning on developer options and USB debugging.
 
 Open **TvStreamer** on the TV. It shows the TV's address and a 4-digit PIN. After that, the app starts itself when the TV boots, so you don't need to open it again.
 
@@ -128,6 +128,15 @@ update the version in `tv-app/app/build.gradle.kts`, `extension/manifest.json` a
 `extension/package.json`, then push a matching tag (`git tag v1.2.0 && git push origin v1.2.0`).
 The release workflow builds the APK and the extension zip and publishes a GitHub release
 with that changelog section as its notes.
+
+The APK is signed with the project's release key, which CI reads from the repository
+secrets `TVSTREAMER_KEYSTORE_B64` (the keystore, base64), `TVSTREAMER_KEYSTORE_PASSWORD`,
+`TVSTREAMER_KEY_ALIAS` and `TVSTREAMER_KEY_PASSWORD`; the release job fails if they are
+missing. Local `assembleRelease` uses the same names from environment variables or
+`~/.gradle/gradle.properties` (`TVSTREAMER_KEYSTORE` is the keystore's path) and falls back
+to the debug key without them. Keep a backup of the keystore and its passwords: if the key
+is lost, the next release can't install over the old one and every user has to uninstall,
+losing their pairing.
 
 ## Security
 

@@ -14,9 +14,12 @@ and passes it, with the cookies and headers the site needs, to an app on the TV.
 - **Run locally:** `cd tv-app; .\gradlew.bat installDebug` with the TV connected over ADB.
   Load `extension/` unpacked in `brave://extensions` (the owner uses Brave).
 - **Test:** `cd tv-app; .\gradlew.bat testDebugUnitTest` and `cd extension; npm test; npm run check`.
-- **Build/deploy:** `.\gradlew.bat assembleRelease` (signed with the debug key for
-  sideloading). Pushing a `vX.Y.Z` tag builds the APK and extension zip and attaches them
-  to the GitHub release.
+- **Build/deploy:** `.\gradlew.bat assembleRelease`, signed with the release key from
+  `TVSTREAMER_*` env vars or `~/.gradle/gradle.properties` (on the owner's machine the
+  keystore is in `C:\Users\Hybrid\.keys\tvstreamer\`); it falls back to the debug key
+  without them. CI gets the key from repository secrets, and every release must use it.
+  Pushing a `vX.Y.Z` tag builds the APK and extension zip and attaches them to the GitHub
+  release.
 - **Test device:** the owner's Fire TV Stick 4K Max (Fire OS 7, Android 9) at
   `192.168.68.101:5555` has ADB debugging on: `adb connect 192.168.68.101:5555`.
 
