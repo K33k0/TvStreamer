@@ -24,3 +24,11 @@ coverage/
 __pycache__/
 .venv/
 .wrangler/
+
+# Android / Gradle
+.gradle/
+.kotlin/
+local.properties
+*.apk
+*.aab
+

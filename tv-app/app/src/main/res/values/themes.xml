@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.TvStreamer" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/charcoal</item>
+        <item name="colorPrimary">@color/indigo</item>
+        <item name="colorPrimaryDark">@color/charcoal</item>
+        <item name="colorAccent">@color/pink</item>
+        <item name="android:textColorPrimary">@color/ink_light</item>
+        <item name="android:textColorSecondary">@color/muted_light</item>
+    </style>
+
+    <style name="Theme.TvStreamer.Player">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>

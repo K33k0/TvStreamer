@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TV launcher banner (320x180): FTW monogram on charcoal. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#0F1123" android:pathData="M0,0 L320,0 L320,180 L0,180 Z" />
+    <group android:translateX="61.3" android:translateY="50" android:scaleX="0.8" android:scaleY="0.8">
+        <path android:fillColor="#8B83F5" android:pathData="M0,0 L22,0 L4.37,100 L-17.63,100 Z M-7.41,42 L50.59,42 L47.07,62 L-10.93,62 Z M78,0 L100,0 L82.37,100 L60.37,100 Z M0,0 L122,0 L118.12,22 L-3.88,22 Z" />
+        <path android:fillColor="#FF2D87" android:pathData="M122,0 L166,0 L157.12,22 L118.12,22 Z M144,0 L166,0 L170.36,66 L192.12,22 L208.12,22 L214.36,66 L242,0 L264,0 L220.37,100 L198.37,100 L193.77,58 L174.37,100 L152.37,100 Z" />    </group>
+</vector>
