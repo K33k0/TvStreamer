@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  classify, cookieDomainsFor, cookieMatchesHost, forwardableHeaders, isMediaRequest, pickStream,
+  classify, cookieDomainsFor, cookieMatchesHost, forwardableHeaders, isMediaRequest, pickStream, sessionHeaders,
 } from "../lib/streams.js";
 import { normaliseAddress } from "../lib/tv.js";
 
@@ -55,6 +55,18 @@ test("forwards useful headers and drops browser-managed ones", () => {
     Origin: "https://site.example",
     Authorization: "Bearer abc",
   });
+});
+
+test("session headers keep cookies and sec-* but drop per-request ones", () => {
+  const headers = sessionHeaders([
+    { name: "Cookie", value: "session=abc" },
+    { name: "Referer", value: "https://site.example/" },
+    { name: "sec-fetch-site", value: "cross-site" },
+    { name: "Range", value: "bytes=0-" },
+    { name: "Host", value: "cdn.example.com" },
+    { name: "User-Agent", value: "UA" },
+  ]);
+  assert.deepEqual(headers, { Cookie: "session=abc", Referer: "https://site.example/", "sec-fetch-site": "cross-site" });
 });
 
 test("cookie domain rules", () => {

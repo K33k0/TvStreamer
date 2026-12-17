@@ -1,7 +1,7 @@
 // TvStreamer background worker: watches network traffic for video streams, and sends them to the TV.
 import {
   classify, cookieDomainsFor, cookieMatchesHost, describe, forwardableHeaders, hostOf,
-  isMediaRequest, looksLikeLicense, pickStream,
+  isMediaRequest, looksLikeLicense, pickStream, sessionHeaders,
 } from "./lib/streams.js";
 import { TvClient, pairWithTv } from "./lib/tv.js";
 
@@ -25,7 +25,7 @@ async function tabState(tabId) {
   if (!tabCache.has(tabId)) {
     const key = `tab:${tabId}`;
     const stored = (await chrome.storage.session.get(key))[key];
-    if (!tabCache.has(tabId)) tabCache.set(tabId, stored || { streams: [], hosts: [], license: null });
+    if (!tabCache.has(tabId)) tabCache.set(tabId, stored || { streams: [], hosts: [], sessions: {}, license: null });
   }
   return tabCache.get(tabId);
 }
@@ -36,7 +36,7 @@ function saveTab(tabId) {
 }
 
 function resetTab(tabId) {
-  tabCache.set(tabId, { streams: [], hosts: [], license: null });
+  tabCache.set(tabId, { streams: [], hosts: [], sessions: {}, license: null });
   chrome.storage.session.remove(`tab:${tabId}`);
 }
 
@@ -50,6 +50,19 @@ async function recordStream(tabId, url, kind, headers) {
     if (state.streams.length > MAX_STREAMS) state.streams.shift();
   }
   addHost(state, hostOf(url));
+  saveTab(tabId);
+}
+
+/** Keeps the latest headers (cookies included) the browser sent to each server that served video. */
+async function recordSession(tabId, host, requestHeaders) {
+  if (!host) return;
+  const state = await tabState(tabId);
+  state.sessions ||= {};
+  const headers = sessionHeaders(requestHeaders);
+  if (JSON.stringify(state.sessions[host]) === JSON.stringify(headers)) return;
+  state.sessions[host] = headers;
+  const hosts = Object.keys(state.sessions);
+  if (hosts.length > MAX_HOSTS) delete state.sessions[hosts[0]];
   saveTab(tabId);
 }
 
@@ -92,6 +105,7 @@ chrome.webRequest.onHeadersReceived.addListener(
     } else if (isMediaRequest(d.url, contentType)) {
       tabState(d.tabId).then((state) => { if (addHost(state, hostOf(d.url))) saveTab(d.tabId); });
     }
+    if ((kind || isMediaRequest(d.url, contentType)) && req) recordSession(d.tabId, hostOf(d.url), req.headers);
   },
   filter,
   ["responseHeaders"],
@@ -189,11 +203,23 @@ async function tvClient() {
   return new TvClient(s.tvBase, s.token);
 }
 
+/**
+ * Cookies for a domain, including partitioned ones: a video player embedded from another site
+ * keeps its cookies in a separate partition that a plain getAll() leaves out.
+ */
+async function allCookies(domain) {
+  try {
+    return await chrome.cookies.getAll({ domain, partitionKey: {} });
+  } catch {
+    return chrome.cookies.getAll({ domain }); // browsers without cookie partitioning
+  }
+}
+
 async function collectCookies(hosts) {
   const byKey = new Map();
   for (const host of new Set(hosts.filter(Boolean))) {
     for (const domain of cookieDomainsFor(host)) {
-      for (const c of await chrome.cookies.getAll({ domain })) {
+      for (const c of await allCookies(domain)) {
         if (!cookieMatchesHost(host, c)) continue;
         byKey.set(`${c.name}|${c.domain}|${c.path}`, {
           name: c.name, value: c.value, domain: c.domain, path: c.path, hostOnly: c.hostOnly, secure: c.secure,
@@ -238,6 +264,8 @@ async function sendTab(tab, { streamUrl, mode = "replace", slot } = {}) {
     userAgent: navigator.userAgent,
     headers,
     cookies: await collectCookies([hostOf(stream.url), ...state.hosts]),
+    // Exactly what the browser sent to each video server (cookies included). The TV replays it.
+    hostHeaders: state.sessions || {},
     startPosition: video && !video.live ? video.time : 0,
     live: !!video?.live,
   };

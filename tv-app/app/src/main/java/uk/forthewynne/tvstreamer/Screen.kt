@@ -16,7 +16,9 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import android.util.Log
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -94,8 +96,7 @@ class Screen(private val context: Context) {
             .setReadTimeoutMs(20_000)
         val jar = CookieJar(request.cookies)
         val dataSource = ResolvingDataSource.Factory(http) { spec ->
-            val cookie = jar.headerFor(spec.uri)
-            if (cookie == null) spec else spec.withAdditionalHeaders(mapOf("Cookie" to cookie))
+            spec.withAdditionalHeaders(sessionFor(request, jar, spec.uri))
         }
 
         val item = MediaItem.Builder()
@@ -119,7 +120,16 @@ class Screen(private val context: Context) {
             .build()
         p.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                val text = context.getString(R.string.player_error, error.errorCodeName, error.cause?.message ?: error.message ?: "")
+                // Name the server that refused, so it's clear which part of the stream failed.
+                val http = error.cause as? HttpDataSource.InvalidResponseCodeException
+                val detail = if (http != null) {
+                    "${http.dataSpec.uri.host} replied ${http.responseCode}" +
+                        (if (http.dataSpec.uri.host?.lowercase() in request.hostHeaders) "" else " (no browser session seen for this server)")
+                } else {
+                    error.cause?.message ?: error.message ?: ""
+                }
+                Log.w(TAG, "Playback failed: ${error.errorCodeName}: $detail")
+                val text = context.getString(R.string.player_error, error.errorCodeName, detail)
                 errorView.text = text
                 errorView.visibility = View.VISIBLE
                 lastError = text
@@ -224,6 +234,20 @@ class Screen(private val context: Context) {
     private fun dp(v: Int) = (v * context.resources.displayMetrics.density).toInt()
 
     companion object {
+        private const val TAG = "Screen"
+
+        /**
+         * Headers for one request: the browser's own session for that server if it was seen
+         * (cookies exactly as the browser sent them), otherwise cookies picked from the jar.
+         */
+        fun sessionFor(request: CastRequest, jar: CookieJar, uri: Uri): Map<String, String> {
+            val host = uri.host?.lowercase()
+            val session = host?.let { request.hostHeaders[it] }.orEmpty()
+            if (session.keys.any { it.equals("cookie", ignoreCase = true) }) return session
+            val cookie = jar.headerFor(uri) ?: return session
+            return session + ("Cookie" to cookie)
+        }
+
         private const val DEFAULT_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 

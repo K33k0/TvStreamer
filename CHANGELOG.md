@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Each screen gets its own card with controls, "Bring back" and its queue.
 - Right-click menu items "Send video to a new TV screen" and "Add video to TV queue".
 
+- The browser's whole session is forwarded per video server: every header it sent (cookies as
+  sent, Origin, Referer, sec-fetch and client-hint headers), so the TV's requests match the
+  browser's. Cookies from video players embedded from another site are included too.
+- When a server refuses the TV, the error names the server and says whether a browser
+  session for it was seen.
+
 ### Changed
 
 - "Bring back to laptop" closes only the screen it's pressed on (Alt+Shift+B: the screen

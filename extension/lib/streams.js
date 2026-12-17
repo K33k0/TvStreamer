@@ -54,6 +54,25 @@ export function forwardableHeaders(requestHeaders = []) {
   return out;
 }
 
+// Headers the TV's HTTP stack sets itself, or that only make sense for one request.
+const NOT_SESSION = new Set([
+  "host", "range", "content-length", "content-type", "connection", "accept-encoding", "user-agent",
+  "if-none-match", "if-modified-since", "if-range", "priority", "pragma", "cache-control",
+]);
+
+/**
+ * The browser's whole session for one server: every header it sent, including the Cookie
+ * header exactly as sent and the sec-* headers some CDNs check.
+ */
+export function sessionHeaders(requestHeaders = []) {
+  const out = {};
+  for (const { name, value } of requestHeaders) {
+    if (value === undefined || NOT_SESSION.has(name.toLowerCase())) continue;
+    out[name] = value;
+  }
+  return out;
+}
+
 /**
  * Picks the stream most likely to be the main video.
  * Players load a master playlist and then its variants from the same host, so take the most
