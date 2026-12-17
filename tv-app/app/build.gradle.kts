@@ -12,8 +12,8 @@ android {
         // Fire OS 5 (Android 5.1) and later, so older Fire TV sticks work too.
         minSdk = 22
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
     }
 
     // Release signing key: from environment variables (CI) or Gradle properties
