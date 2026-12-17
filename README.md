@@ -50,8 +50,11 @@ Click the TvStreamer icon, enter the address and PIN shown on the TV, and click 
 ## Usage
 
 - **Send:** start a video playing, then click the TvStreamer icon and **Send to TV**. You can also press **Alt+Shift+T**, or right-click the page and choose **Send video to TV**.
-- **Control:** the popup works as a remote while the TV is playing: back 10 s, play/pause, forward 30 s, stop. The TV remote works too.
-- **Bring back:** **Bring back to laptop** (or **Alt+Shift+B**) stops the TV and carries on in the browser from the same point.
+- **Split screen:** once something is playing, the popup's **Send to** list offers each screen on the TV and **New screen (split the TV)**. Up to four videos show at once: one fills the TV, two sit side by side, three or four share a 2×2 grid. While screens share the TV, each plays at lower quality so the TV can keep up.
+- **Sound:** only one screen plays sound, outlined in pink. Press **Sound here** on a screen's card in the popup, or use the TV remote's arrow keys. On the remote, **OK** shows that screen's controls and **Back** closes it.
+- **Queue:** choose a screen in **Send to** and press **Add to queue**. That screen plays the video when its current one ends. Each screen's card lists its queue, with **Next** to skip ahead and **×** to remove a video. The right-click menu also has **Add video to TV queue** and **Send video to a new TV screen**.
+- **Control:** each screen has a card in the popup that works as a remote: back 10 s, play/pause, forward 30 s, close. **Stop everything on the TV** closes all screens.
+- **Bring back:** **Bring back** on a screen's card closes that screen and carries on in the browser from the same point. **Alt+Shift+B** does this for the screen with sound.
 - **Wrong stream?** If a page has loaded several streams (an advert, say), the popup shows a **Stream** list. Pick the right one before sending.
 - **Forget browsers:** **Forget paired browsers** on the TV unpairs every browser and makes a new PIN.
 
@@ -104,9 +107,14 @@ The extension talks to the TV over HTTP on port 8765. Everything except `/info` 
 | --- | --- | --- | --- |
 | GET | `/info` | | `{app, version, name, paired}` |
 | POST | `/pair` | `{pin}` | `{token}` |
-| POST | `/play` | `{url, mimeType?, title, pageUrl, userAgent, headers, cookies[], startPosition, live, drm?}` | `{ok}` |
-| POST | `/control` | `{action: play\|pause\|toggle\|seek\|seekBy\|volume\|stop, value?}` | status |
-| GET | `/status` | | `{state, playing, position, duration, live, title, error?}` |
+| POST | `/play` | `{url, mimeType?, title, pageUrl, userAgent, headers, cookies[], startPosition, live, drm?, mode?, slot?}` | `{ok, slot}` |
+| POST | `/control` | `{action, slot?, value?}` | status |
+| GET | `/status` | | `{screens[], audioSlot, maxScreens}` plus the fields of the screen with sound |
+
+- `mode` is `replace` (default: play on screen `slot`, or the screen with sound), `new` (open another screen, up to 4) or `queue` (play after the current video on screen `slot`).
+- `slot` is the 0-based screen number.
+- Actions: `play`, `pause`, `toggle`, `seek`, `seekBy`, `volume`, `next`, `audio` (give this screen the sound), `close` (one screen), `removeQueued` (`value` is the queue position), `clearQueue`, `stop` (all screens).
+- Each entry in `screens` is `{slot, state, playing, position, duration, live, volume, audio, title, url, error?, queue: [{title, url}]}`.
 
 ## Contributing
 

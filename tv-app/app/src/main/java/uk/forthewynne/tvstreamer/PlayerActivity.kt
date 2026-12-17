@@ -1,150 +1,209 @@
 package uk.forthewynne.tvstreamer
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
-import android.view.View
 import android.view.WindowManager
-import android.widget.TextView
+import android.widget.FrameLayout
 import androidx.appcompat.app.AppCompatActivity
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
-import androidx.media3.common.MimeTypes
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.datasource.ResolvingDataSource
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.ui.PlayerView
+import org.json.JSONArray
+import org.json.JSONObject
 
-/** Full-screen player. Fetches the stream straight from its source using the browser's cookies and headers. */
+/**
+ * Full-screen player with up to four screens: one fills the TV, two sit side by side,
+ * three or four share a 2x2 grid. Only one screen plays sound; the remote's arrows move it.
+ */
 @UnstableApi
-class PlayerActivity : AppCompatActivity() {
-    private lateinit var playerView: PlayerView
-    private lateinit var errorView: TextView
-    private var player: ExoPlayer? = null
+class PlayerActivity : AppCompatActivity(), PlayerHost {
+    private lateinit var container: FrameLayout
+    private val screens = ArrayList<Screen>()
+    private var audioIndex = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_player)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        playerView = findViewById(R.id.player_view)
-        errorView = findViewById(R.id.error_text)
-        PlaybackBridge.closePlayer = { finish() }
-        playPending()
+        container = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
+        setContentView(container)
+        container.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) layoutScreens()
+        }
+        PlaybackBridge.host = this
+        drainPending()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        playPending()
+        drainPending()
     }
 
-    private fun playPending() {
-        val request = PlaybackBridge.pending ?: return run { if (player == null) finish() }
-        PlaybackBridge.pending = null
-        start(request)
+    private fun drainPending() {
+        val commands = ArrayList(PlaybackBridge.pending)
+        PlaybackBridge.pending.clear()
+        commands.forEach { (request, mode, slot) -> runCatching { play(request, mode, slot) } }
+        if (screens.isEmpty()) finish()
     }
 
-    private fun start(request: CastRequest) {
-        releasePlayer()
-        errorView.visibility = View.GONE
+    // ---------- PlayerHost (called on the main thread) ----------
 
-        // Headers the browser sent with the stream request. Cookies are added per request
-        // (they differ by host); the rest are sent with every request.
-        val skip = setOf("cookie", "host", "range", "content-length", "connection", "accept-encoding", "user-agent")
-        val headers = request.headers.filterKeys { it.lowercase() !in skip }
-        val http = DefaultHttpDataSource.Factory()
-            .setUserAgent(request.userAgent ?: DEFAULT_USER_AGENT)
-            .setDefaultRequestProperties(headers)
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(20_000)
-        val jar = CookieJar(request.cookies)
-        val dataSource = ResolvingDataSource.Factory(http) { spec ->
-            val cookie = jar.headerFor(spec.uri)
-            if (cookie == null) spec else spec.withAdditionalHeaders(mapOf("Cookie" to cookie))
+    override fun play(request: CastRequest, mode: PlayMode, slot: Int?): Int {
+        val index = when (mode) {
+            PlayMode.NEW -> {
+                require(screens.size < PlaybackBridge.MAX_SCREENS) { "The TV already shows ${PlaybackBridge.MAX_SCREENS} screens. Close one first." }
+                addScreen().also { screens[it].play(request) }
+            }
+            PlayMode.REPLACE -> targetOrNew(slot).also { screens[it].play(request) }
+            PlayMode.QUEUE -> targetOrNew(slot).also { screens[it].enqueue(request) }
         }
+        // A video sent to a screen takes the sound, unless it was only queued.
+        if (mode != PlayMode.QUEUE) setAudio(index)
+        return index
+    }
 
-        val item = MediaItem.Builder()
-            .setUri(Uri.parse(request.url))
-            .setMimeType(request.mimeType ?: guessMimeType(request.url))
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(request.title).build())
-            .apply {
-                request.drm?.let {
-                    setDrmConfiguration(
-                        MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID)
-                            .setLicenseUri(it.licenseUrl)
-                            .setLicenseRequestHeaders(it.headers)
-                            .build()
-                    )
+    override fun control(slot: Int?, action: String, value: Double?) {
+        if (action == "stop") return finish()
+        val index = slot ?: audioIndex
+        require(index in screens.indices) { "There is no screen ${index + 1}" }
+        val screen = screens[index]
+        val p = screen.player
+        when (action) {
+            "play" -> p?.play()
+            "pause" -> p?.pause()
+            "toggle" -> p?.let { if (it.playWhenReady) it.pause() else it.play() }
+            "seek" -> if (p != null && value != null) p.seekTo((value * 1000).toLong().coerceAtLeast(0))
+            "seekBy" -> if (p != null && value != null) p.seekTo((p.currentPosition + (value * 1000).toLong()).coerceAtLeast(0))
+            "volume" -> if (value != null) screen.setVolume(value.toFloat())
+            "next" -> require(screen.next()) { "Nothing is queued on screen ${index + 1}" }
+            "audio" -> setAudio(index)
+            "close" -> closeScreen(index)
+            "removeQueued" -> {
+                val i = value?.toInt() ?: throw IllegalArgumentException("Say which queued video to remove")
+                require(i in screen.queue.indices) { "No queued video ${i + 1}" }
+                screen.queue.removeAt(i)
+            }
+            "clearQueue" -> screen.queue.clear()
+            else -> throw IllegalArgumentException("Unknown action: $action")
+        }
+    }
+
+    override fun status(): JSONObject {
+        val list = JSONArray()
+        screens.forEachIndexed { i, s -> list.put(s.status(i)) }
+        // Top-level fields describe the screen with sound, for simple clients.
+        val main = screens.getOrNull(audioIndex)?.status(audioIndex) ?: JSONObject().put("state", "idle")
+        return main.put("screens", list).put("audioSlot", audioIndex).put("maxScreens", PlaybackBridge.MAX_SCREENS)
+    }
+
+    // ---------- Screens ----------
+
+    private fun targetOrNew(slot: Int?): Int {
+        if (screens.isEmpty()) return addScreen()
+        val index = slot ?: audioIndex
+        if (index in screens.indices) return index
+        require(screens.size < PlaybackBridge.MAX_SCREENS) { "The TV already shows ${PlaybackBridge.MAX_SCREENS} screens." }
+        return addScreen()
+    }
+
+    private fun addScreen(): Int {
+        val screen = Screen(this)
+        screens += screen
+        container.addView(screen.root)
+        layoutScreens()
+        return screens.size - 1
+    }
+
+    private fun closeScreen(index: Int) {
+        val screen = screens.removeAt(index)
+        screen.release()
+        container.removeView(screen.root)
+        if (screens.isEmpty()) return finish()
+        if (audioIndex >= index && audioIndex > 0) audioIndex--
+        layoutScreens()
+    }
+
+    private fun setAudio(index: Int) {
+        if (index !in screens.indices) return
+        audioIndex = index
+        val multi = screens.size > 1
+        screens.forEachIndexed { i, s -> s.setRole(audible = i == index, multi = multi) }
+    }
+
+    /** Sizes the screens: 1 full, 2 side by side (16:9, centred), 3-4 in a 2x2 grid. */
+    private fun layoutScreens() {
+        val w = container.width
+        val h = container.height
+        if (w == 0 || h == 0) {
+            container.post { layoutScreens() }
+            return
+        }
+        val n = screens.size
+        screens.forEachIndexed { i, s ->
+            val lp = FrameLayout.LayoutParams(0, 0)
+            when (n) {
+                1 -> { lp.width = w; lp.height = h }
+                2 -> {
+                    lp.width = w / 2; lp.height = minOf(h, w / 2 * 9 / 16)
+                    lp.leftMargin = i * w / 2; lp.topMargin = (h - lp.height) / 2
+                }
+                else -> {
+                    lp.width = w / 2; lp.height = h / 2
+                    lp.leftMargin = (i % 2) * w / 2; lp.topMargin = (i / 2) * h / 2
                 }
             }
-            .build()
-
-        val p = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
-            .build()
-        p.addListener(object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) {
-                errorView.text = getString(R.string.player_error, error.errorCodeName, error.cause?.message ?: error.message ?: "")
-                errorView.visibility = View.VISIBLE
-                PlaybackBridge.lastError = errorView.text.toString()
+            s.root.layoutParams = lp
+            // Lower quality when sharing the TV, so several decoders can run at once.
+            when (n) {
+                1 -> s.setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+                2 -> s.setMaxVideoSize(1280, 720)
+                else -> s.setMaxVideoSize(960, 540)
             }
-        })
-        p.setMediaItem(item)
-        if (!request.live && request.startPosition > 1) p.seekTo((request.startPosition * 1000).toLong())
-        p.playWhenReady = true
-        p.prepare()
-
-        player = p
-        playerView.player = p
-        PlaybackBridge.player = p
-        PlaybackBridge.current = request
+        }
+        setAudio(audioIndex.coerceIn(0, maxOf(0, n - 1)))
     }
 
-    // Let the remote's D-pad and media keys drive the player controls.
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        playerView.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
+    // ---------- Remote control ----------
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val focused = screens.getOrNull(audioIndex) ?: return super.dispatchKeyEvent(event)
+        val controlsShowing = focused.playerView.isControllerFullyVisible
+        if (screens.size > 1 && !controlsShowing) {
+            val move = when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> -1
+                KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+                KeyEvent.KEYCODE_DPAD_UP -> -2
+                KeyEvent.KEYCODE_DPAD_DOWN -> 2
+                else -> 0
+            }
+            if (move != 0) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    val target = audioIndex + move
+                    if (target in screens.indices) setAudio(target)
+                }
+                return true
+            }
+            // Back closes the screen with sound; the last one closes the player.
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                if (event.action == KeyEvent.ACTION_UP) closeScreen(audioIndex)
+                return true
+            }
+        }
+        if (controlsShowing && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP) focused.playerView.hideController()
+            return true
+        }
+        return focused.playerView.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
+    }
 
     override fun onStop() {
         super.onStop()
-        // Leaving the player (Back/Home) ends the cast, like closing a picture-in-picture window.
+        // Leaving the player (Home) ends the cast, like closing a picture-in-picture window.
         finish()
     }
 
     override fun onDestroy() {
-        releasePlayer()
-        if (PlaybackBridge.closePlayer != null) PlaybackBridge.closePlayer = null
+        screens.forEach { it.release() }
+        screens.clear()
+        if (PlaybackBridge.host === this) PlaybackBridge.host = null
         super.onDestroy()
-    }
-
-    private fun releasePlayer() {
-        player?.let {
-            if (PlaybackBridge.player === it) {
-                PlaybackBridge.player = null
-                PlaybackBridge.current = null
-            }
-            it.release()
-        }
-        player = null
-    }
-
-    companion object {
-        private const val DEFAULT_USER_AGENT =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-
-        fun guessMimeType(url: String): String? {
-            val path = Uri.parse(url).path?.lowercase() ?: return null
-            return when {
-                path.endsWith(".m3u8") || path.endsWith(".m3u") -> MimeTypes.APPLICATION_M3U8
-                path.endsWith(".mpd") -> MimeTypes.APPLICATION_MPD
-                path.endsWith(".ism") || path.endsWith("/manifest") -> MimeTypes.APPLICATION_SS
-                else -> null // progressive (mp4, webm...) is detected from the content
-            }
-        }
     }
 }

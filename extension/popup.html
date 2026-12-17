@@ -36,27 +36,22 @@
       <button class="link" id="forget">Change TV</button>
     </div>
 
-    <div id="remote" hidden>
-      <p class="now">On TV: <strong id="tv-title"></strong></p>
-      <div class="progress"><div id="tv-progress"></div></div>
-      <p class="time" id="tv-time"></p>
-      <div class="buttons">
-        <button data-action="seekBy" data-value="-10" title="Back 10 seconds">−10s</button>
-        <button data-action="toggle" id="toggle" title="Play or pause">Pause</button>
-        <button data-action="seekBy" data-value="30" title="Forward 30 seconds">+30s</button>
-      </div>
-      <div class="buttons">
-        <button class="primary" id="bring-back" title="Alt+Shift+B">Bring back to laptop</button>
-        <button data-action="stop">Stop</button>
-      </div>
-    </div>
+    <!-- One card per screen on the TV, filled in by popup.js -->
+    <div id="screens"></div>
+    <button id="stop-all" hidden>Stop everything on the TV</button>
 
     <div id="sender">
       <p class="hint" id="video-hint"></p>
       <label id="stream-label" hidden>Stream
         <select id="stream"></select>
       </label>
-      <button class="primary" id="send" title="Alt+Shift+T">Send to TV</button>
+      <label id="target-label" hidden>Send to
+        <select id="target"></select>
+      </label>
+      <div class="buttons">
+        <button class="primary" id="send" title="Alt+Shift+T">Send to TV</button>
+        <button id="queue" title="Play after the current video on that screen" hidden>Add to queue</button>
+      </div>
     </div>
   </section>
 
