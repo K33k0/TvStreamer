@@ -1,0 +1,47 @@
+name: Template init
+
+# Runs on a new repo's first push (the commit that adds this file) and on demand.
+# - Creates the labels the issue forms use (GitHub doesn't copy labels from templates).
+# - In repos created from the template, removes the template-only files and puts
+#   the repo's name into README.md. Skipped in the template itself.
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/template-init.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  labels:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create or update labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh label create "user story" --color 1D76DB --description "Issue written as a user story" --force
+          gh label create "bug" --color D73A4A --description "Something isn't working" --force
+
+  first-run:
+    if: github.repository != 'K33k0/TemplateRepo'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Remove template-only files
+        run: |
+          if [ ! -f .github/TEMPLATE_CHANGELOG.md ]; then
+            echo "Already initialised."
+            exit 0
+          fi
+          name="${GITHUB_REPOSITORY#*/}"
+          sed -i "1s/^# Project Name$/# $name/" README.md
+          git rm --quiet .github/TEMPLATE_CHANGELOG.md .github/README.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --quiet -am "chore: initialise from K33k0/TemplateRepo"
+          git push --quiet

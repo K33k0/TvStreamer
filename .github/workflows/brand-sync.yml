@@ -1,0 +1,80 @@
+name: Brand sync
+
+# Keeps brand/ in step with the master copy in K33k0/forthewynne.
+# Runs weekly and on demand. If anything changed, opens (or updates) a pull
+# request. Only files this repo still has are updated, so brand files a project
+# deleted stay deleted; brand/BRAND.md is always kept. Master files missing here
+# are listed in the pull request instead of being added.
+on:
+  schedule:
+    - cron: "0 7 * * 1" # Mondays 07:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency: brand-sync
+
+env:
+  SOURCE_REPO: K33k0/forthewynne
+  BRANCH: chore/brand-sync
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Fetch master brand
+        run: |
+          git clone --quiet --depth 1 "https://github.com/$SOURCE_REPO.git" "$RUNNER_TEMP/src"
+          echo "SOURCE_SHA=$(git -C "$RUNNER_TEMP/src" rev-parse --short HEAD)" >> "$GITHUB_ENV"
+
+      - name: Update existing brand files
+        run: |
+          src="$RUNNER_TEMP/src/brand"
+          mkdir -p brand
+          [ -f brand/BRAND.md ] || cp "$src/BRAND.md" brand/BRAND.md
+          new_files=""
+          while IFS= read -r -d '' f; do
+            rel="${f#$src/}"
+            if [ -f "brand/$rel" ]; then
+              cp "$f" "brand/$rel"
+            else
+              new_files="$new_files- \`brand/$rel\`"$'\n'
+            fi
+          done < <(find "$src" -type f -print0)
+          {
+            echo "NEW_FILES<<EOF"
+            printf '%s' "$new_files"
+            echo "EOF"
+          } >> "$GITHUB_ENV"
+
+      - name: Open or update pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$(git status --porcelain -- brand)" ]; then
+            echo "brand/ is already up to date with $SOURCE_REPO@$SOURCE_SHA."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          git add brand
+          git commit --quiet -m "chore: sync brand from $SOURCE_REPO@$SOURCE_SHA"
+          git push --force --quiet origin "$BRANCH"
+
+          body="Updates \`brand/\` to match [$SOURCE_REPO@$SOURCE_SHA](https://github.com/$SOURCE_REPO/tree/$SOURCE_SHA/brand)."
+          if [ -n "$NEW_FILES" ]; then
+            body="$body"$'\n\n'"These master files aren't in this repo, so they weren't added. Copy any you want:"$'\n'"$NEW_FILES"
+          fi
+          body="$body"$'\n\n'"Add a line to CHANGELOG.md if the change is user-facing."
+
+          if gh pr view "$BRANCH" --json state -q .state 2>/dev/null | grep -q OPEN; then
+            gh pr edit "$BRANCH" --title "chore: sync brand from $SOURCE_REPO@$SOURCE_SHA" --body "$body"
+          elif ! gh pr create --head "$BRANCH" --title "chore: sync brand from $SOURCE_REPO@$SOURCE_SHA" --body "$body"; then
+            echo "::warning::Couldn't open a pull request. Turn on Settings → Actions → General → 'Allow GitHub Actions to create and approve pull requests' (the setup script does this), or open one from the $BRANCH branch."
+          fi

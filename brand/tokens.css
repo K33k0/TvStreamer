@@ -1,0 +1,49 @@
+/* For The Wynne — brand tokens v2.0 (see BRAND.md) */
+:root {
+  /* Core palette */
+  --ftw-indigo: #4338ca;
+  --ftw-indigo-light: #8b83f5;
+  --ftw-violet: #7c3aed;
+  --ftw-lavender: #a78bfa;
+  --ftw-pink: #ff2d87;
+  --ftw-charcoal: #0f1123;
+  --ftw-surface-dark: #171a33;
+  --ftw-cloud: #f4f5ff;
+  --ftw-surface-light: #fafaff;
+  --ftw-ink: #171629;
+  --ftw-ink-light: #ecebf7;
+  --ftw-muted: #686779;
+  --ftw-muted-light: #a3a1b8;
+
+  --ftw-gradient: linear-gradient(135deg, #4338ca 0%, #7c3aed 50%, #ff2d87 100%);
+
+  /* Semantic: light mode */
+  --ftw-bg: var(--ftw-cloud);
+  --ftw-surface: var(--ftw-surface-light);
+  --ftw-text: var(--ftw-ink);
+  --ftw-text-muted: var(--ftw-muted);
+  --ftw-primary: var(--ftw-indigo);
+  --ftw-accent: var(--ftw-pink);
+
+  /* Type */
+  --ftw-font: "Inter", Arial, sans-serif;
+  --ftw-font-mono: "JetBrains Mono", Consolas, monospace; /* tagline and code-style accents only */
+  --ftw-weight-heading: 700;
+  --ftw-weight-ui: 500;
+  --ftw-weight-body: 400;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ftw-bg: var(--ftw-charcoal);
+    --ftw-surface: var(--ftw-surface-dark);
+    --ftw-text: var(--ftw-ink-light);
+    --ftw-text-muted: var(--ftw-muted-light);
+    --ftw-primary: var(--ftw-indigo-light);
+  }
+}
+
+/* Console cursor: the brand's only motion (see BRAND.md, "Blinking cursor") */
+.ftw-cursor { color: var(--ftw-pink); animation: ftw-blink 1.06s steps(1, end) infinite; }
+@keyframes ftw-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ftw-cursor { animation: none; } }

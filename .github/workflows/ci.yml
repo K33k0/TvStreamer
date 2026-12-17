@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # Replace these placeholders with the project's real steps.
+      - name: Install
+        run: echo "TODO - install dependencies"
+      - name: Lint
+        run: echo "TODO - lint"
+      - name: Test
+        run: echo "TODO - test"

@@ -1,0 +1,36 @@
+name: User story
+description: Describe a need from a user's point of view
+title: "As a <role>, I want <goal>"
+labels: ["user story"]
+body:
+  - type: input
+    id: role
+    attributes:
+      label: As a…
+      placeholder: e.g. teacher, admin, developer
+    validations:
+      required: true
+  - type: textarea
+    id: want
+    attributes:
+      label: I want…
+    validations:
+      required: true
+  - type: textarea
+    id: so-that
+    attributes:
+      label: So that…
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      value: |
+        - [ ] Given …, when …, then …
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes

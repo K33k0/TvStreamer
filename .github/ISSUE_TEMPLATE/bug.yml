@@ -1,0 +1,47 @@
+name: Bug
+description: Something isn't working as it should
+title: "Bug: <short description>"
+labels: ["user story", "bug"]
+body:
+  - type: input
+    id: role
+    attributes:
+      label: As a…
+      description: Who is affected
+      placeholder: e.g. teacher, admin, developer
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: I expect…
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: But instead…
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      value: |
+        - [ ] Given …, when …, then …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version / environment

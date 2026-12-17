@@ -1,0 +1,27 @@
+{
+  "brand": "For The Wynne",
+  "shortForm": "FTW",
+  "version": "2.0",
+  "font": { "family": "Inter", "fallback": ["Arial", "sans-serif"] },
+  "monoFont": { "family": "JetBrains Mono", "fallback": ["Consolas", "monospace"], "use": "Logo tagline and code-style accents only" },
+  "colors": {
+    "indigo": "#4338CA",
+    "indigoLight": "#8B83F5",
+    "violet": "#7C3AED",
+    "lavender": "#A78BFA",
+    "pink": "#FF2D87",
+    "charcoal": "#0F1123",
+    "surfaceDark": "#171A33",
+    "cloud": "#F4F5FF",
+    "surfaceLight": "#FAFAFF",
+    "ink": "#171629",
+    "inkLight": "#ECEBF7",
+    "muted": "#686779",
+    "mutedLight": "#A3A1B8"
+  },
+  "gradient": ["#4338CA", "#7C3AED", "#FF2D87"],
+  "logo": {
+    "light": { "F": "indigo", "T": "indigo", "W": "pink", "tagline": "ink" },
+    "dark": { "F": "indigoLight", "T": "indigoLight", "W": "pink", "tagline": "inkLight" }
+  }
+}
