@@ -5,7 +5,7 @@
     <string name="notification_text">Ready to receive videos from your browser</string>
     <string name="address_label">TV address</string>
     <string name="pin_label">Pairing PIN</string>
-    <string name="instructions">In Chrome, open the TvStreamer extension, enter this address and PIN, then press Send to TV on any video.</string>
+    <string name="instructions">In your browser, open the TvStreamer extension and type this address and PIN. Then press Play on TV on any video.</string>
     <string name="reset_pairing">Forget paired browsers</string>
     <string name="no_network">Not connected to a network</string>
     <string name="status_ready">Ready. Videos you send will open here.</string>

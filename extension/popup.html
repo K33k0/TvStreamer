@@ -8,54 +8,74 @@
 <body>
   <header>
     <img src="icons/icon48.png" alt="" width="28" height="28">
-    <div>
+    <div class="brand">
       <h1>TvStreamer</h1>
       <p class="byline">by For The Wynne</p>
     </div>
+    <div class="tv-menu" id="tv-menu" hidden>
+      <button class="chip" id="tv-chip" aria-haspopup="true" aria-expanded="false" aria-controls="tv-options">
+        <span class="dot" id="tv-dot"></span><span id="tv-name">TV</span>
+      </button>
+      <div class="menu" id="tv-options" hidden>
+        <p class="menu-note" id="tv-address"></p>
+        <button id="forget">Use a different TV</button>
+      </div>
+    </div>
   </header>
+
+  <p id="message" role="status" aria-live="polite" hidden></p>
 
   <!-- Not paired yet -->
   <section id="pair-view" hidden>
-    <p class="hint">Open TvStreamer on your TV. Enter the address and PIN it shows.</p>
+    <h2>Connect to your TV</h2>
+    <ol class="steps">
+      <li>Open <strong>TvStreamer</strong> on your TV.</li>
+      <li>Type the address and PIN it shows. It connects as soon as the PIN is in.</li>
+    </ol>
     <form id="pair-form">
       <label>TV address
-        <input id="address" placeholder="192.168.1.20:8765" autocomplete="off" required>
+        <input id="address" placeholder="192.168.1.20" autocomplete="off" spellcheck="false" required>
       </label>
       <label>PIN
-        <input id="pin" inputmode="numeric" maxlength="4" placeholder="0000" autocomplete="off" required>
+        <input id="pin" class="pin" inputmode="numeric" maxlength="4" placeholder="••••" autocomplete="off" required>
       </label>
-      <button type="submit" class="primary">Pair with TV</button>
+      <button type="submit" class="primary">Connect</button>
     </form>
   </section>
 
   <!-- Paired -->
   <section id="main-view" hidden>
-    <div class="tv-row">
-      <span class="dot" id="tv-dot"></span>
-      <span id="tv-label">TV</span>
-      <button class="link" id="forget">Change TV</button>
+    <div class="card send" id="send-card">
+      <p class="eyebrow">This tab</p>
+      <p class="title" id="page-title">…</p>
+      <p class="sub" id="video-hint">Looking for a video…</p>
+
+      <div class="targets" id="targets" role="radiogroup" aria-label="Send to" hidden></div>
+
+      <div class="send-buttons">
+        <button class="primary big" id="send" title="Alt+Shift+T">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+          <span id="send-label">Play on TV</span>
+        </button>
+        <button id="queue" title="Play it after the current video on that screen" hidden>Add to queue</button>
+      </div>
+
+      <details id="stream-picker" hidden>
+        <summary>Wrong video? <span id="stream-count"></span></summary>
+        <div class="streams" id="streams" role="radiogroup" aria-label="Stream to send"></div>
+      </details>
     </div>
 
+    <div class="section-head" id="on-tv-head" hidden>
+      <h2>On the TV</h2>
+      <button class="link" id="stop-all" hidden>Stop all</button>
+    </div>
     <!-- One card per screen on the TV, filled in by popup.js -->
     <div id="screens"></div>
-    <button id="stop-all" hidden>Stop everything on the TV</button>
 
-    <div id="sender">
-      <p class="hint" id="video-hint"></p>
-      <label id="stream-label" hidden>Stream
-        <select id="stream"></select>
-      </label>
-      <label id="target-label" hidden>Send to
-        <select id="target"></select>
-      </label>
-      <div class="buttons">
-        <button class="primary" id="send" title="Alt+Shift+T">Send to TV</button>
-        <button id="queue" title="Play after the current video on that screen" hidden>Add to queue</button>
-      </div>
-    </div>
+    <p class="shortcuts"><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> send · <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> bring back</p>
   </section>
 
-  <p id="message" role="status"></p>
   <script type="module" src="popup.js"></script>
 </body>
 </html>
