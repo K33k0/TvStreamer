@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Split screen: show up to four videos on the TV at once. One fills the screen, two sit side
+  by side, and three or four share a 2x2 grid. Each screen picks a lower quality while
+  sharing, so the TV can decode them all.
+- Only one screen plays sound, outlined in pink. Move the sound with the remote's arrow keys
+  or "Sound here" in the popup. Back on the remote closes the screen with sound.
+- Queues: each screen has its own queue and plays the next video when one ends. Skip ahead,
+  or remove queued videos, from the popup.
+- In the popup, "Send to" chooses a screen or a new screen, with "Play now" and "Add to queue".
+  Each screen gets its own card with controls, "Bring back" and its queue.
+- Right-click menu items "Send video to a new TV screen" and "Add video to TV queue".
+
+### Changed
+
+- "Bring back to laptop" closes only the screen it's pressed on (Alt+Shift+B: the screen
+  with sound) and leaves the others playing.
+- Queueing a video leaves the browser video playing.
+
 ## [0.1.0] - 2026-12-17
 
 ### Added

@@ -61,5 +61,11 @@ export class TvClient {
   pair(pin) { return this.request("/pair", { pin }); }
   play(cast) { return this.request("/play", cast, 10000); }
   status() { return this.request("/status"); }
-  control(action, value) { return this.request("/control", value === undefined ? { action } : { action, value }); }
+  /** `slot` is the 0-based screen; leave it out for the screen with sound. */
+  control(action, value, slot) {
+    const body = { action };
+    if (value !== undefined && value !== null) body.value = value;
+    if (slot !== undefined && slot !== null) body.slot = slot;
+    return this.request("/control", body);
+  }
 }

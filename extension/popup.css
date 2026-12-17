@@ -52,13 +52,22 @@ button.link { background: none; border: 0; padding: 0; color: var(--indigo-light
 .dot.on { background: #34d399; }
 .dot.off { background: var(--pink); }
 
-#remote { background: var(--surface); border-radius: 8px; padding: 12px; margin-bottom: 14px; }
-.now { margin: 0 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.screen { background: var(--surface); border-radius: 8px; padding: 10px 12px 12px; margin-bottom: 10px; border: 1px solid transparent; }
+.screen.audio { border-color: var(--pink); }
+.screen-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 12px; color: var(--muted-light); }
+.screen-head .sound { margin-left: auto; font-size: 12px; padding: 2px 8px; }
+.screen-head .speaker { margin-left: auto; color: var(--pink); }
+.now { margin: 0 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .progress { height: 4px; background: #2c3060; border-radius: 2px; overflow: hidden; }
-#tv-progress { height: 100%; width: 0; background: linear-gradient(90deg, var(--indigo-light), var(--pink)); }
-.time { margin: 4px 0 10px; color: var(--muted-light); font-size: 12px; font-variant-numeric: tabular-nums; }
-.buttons { display: flex; gap: 8px; margin-top: 8px; }
-.buttons button { flex: 1; }
+.progress div { height: 100%; width: 0; background: linear-gradient(90deg, var(--indigo-light), var(--pink)); }
+.time { margin: 4px 0 2px; color: var(--muted-light); font-size: 12px; font-variant-numeric: tabular-nums; }
+.buttons { display: flex; gap: 6px; margin-top: 8px; }
+.buttons button { flex: 1; padding: 7px 6px; }
+.queue { margin: 10px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted-light); }
+.queue li { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+.queue li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue li button { padding: 0 6px; font-size: 12px; line-height: 18px; }
+#stop-all { width: 100%; margin-bottom: 14px; font-size: 12px; }
 
 #message { min-height: 1em; margin: 10px 0 0; font-size: 12px; color: var(--muted-light); }
 #message.error { color: var(--pink); }

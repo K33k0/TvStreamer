@@ -12,9 +12,11 @@ import java.io.ByteArrayOutputStream
  *
  *   GET  /info     - who this TV is (no pairing needed)
  *   POST /pair     - {"pin":"1234"} -> {"token":"..."}
- *   POST /play     - a CastRequest as JSON; opens the player
- *   POST /control  - {"action":"pause|play|toggle|seek|seekBy|volume|stop","value":12.5}
- *   GET  /status   - what the player is doing
+ *   POST /play     - a CastRequest as JSON, plus "mode" (replace|new|queue) and "slot" (0-3);
+ *                    opens the player and returns {"slot":n}
+ *   POST /control  - {"action":"...","slot":0,"value":12.5}. Actions: play, pause, toggle, seek,
+ *                    seekBy, volume, next, audio, close, removeQueued, clearQueue, stop (all screens)
+ *   GET  /status   - every screen and its queue, plus top-level fields for the screen with sound
  *
  * Everything except /info and /pair needs "Authorization: Bearer <token>".
  */
@@ -31,6 +33,8 @@ class CastServer(
                 route(session)
             } catch (e: IllegalArgumentException) {
                 error(Response.Status.BAD_REQUEST, e.message ?: "Bad request")
+            } catch (e: IllegalStateException) {
+                error(Response.Status.CONFLICT, e.message ?: "Not possible right now")
             } catch (e: org.json.JSONException) {
                 error(Response.Status.BAD_REQUEST, "Invalid JSON: ${e.message}")
             } catch (e: Exception) {
@@ -68,27 +72,32 @@ class CastServer(
         return when (path) {
             "/play" -> {
                 requirePost(session)
-                val request = CastRequest.fromJson(readJson(session))
-                PlaybackBridge.onMain {
-                    PlaybackBridge.pending = request
-                    PlaybackBridge.lastError = null
+                val body = readJson(session)
+                val request = CastRequest.fromJson(body)
+                val mode = PlayMode.parse(body.optString("mode"))
+                val (slot, needsPlayer) = PlaybackBridge.play(request, mode, slotOf(body))
+                if (needsPlayer) {
+                    context.startActivity(
+                        Intent(context, PlayerActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    )
                 }
-                context.startActivity(
-                    Intent(context, PlayerActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                )
-                json(JSONObject().put("ok", true))
+                json(JSONObject().put("ok", true).put("slot", slot))
             }
             "/control" -> {
                 requirePost(session)
                 val body = readJson(session)
                 val value = if (body.has("value")) body.getDouble("value") else null
-                json(PlaybackBridge.control(body.getString("action"), value))
+                json(PlaybackBridge.control(slotOf(body), body.getString("action"), value))
             }
             "/status" -> json(PlaybackBridge.status())
             else -> error(Response.Status.NOT_FOUND, "No such endpoint")
         }
     }
+
+    /** The 0-based screen number, if the request names one. */
+    private fun slotOf(body: JSONObject): Int? =
+        if (body.has("slot") && !body.isNull("slot")) body.getInt("slot") else null
 
     private fun token(session: IHTTPSession): String? =
         session.headers["authorization"]?.removePrefix("Bearer ")?.trim()

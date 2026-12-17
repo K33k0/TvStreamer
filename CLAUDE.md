@@ -46,14 +46,17 @@ and passes it, with the cookies and headers the site needs, to an app on the TV.
 - `tv-app/app/src/main/java/uk/forthewynne/tvstreamer/`
   - `CastServer.kt`: HTTP API on port 8765 (`/info`, `/pair`, `/play`, `/control`, `/status`).
   - `CastService.kt`: foreground service that keeps the server running; `BootReceiver` starts it at boot.
-  - `PlayerActivity.kt`: ExoPlayer screen. Sends the browser's headers with every request
-    and adds cookies per request host through `CookieJar`.
-  - `PlaybackBridge.kt`: hands commands from server threads to the player on the main thread.
+  - `PlayerActivity.kt`: hosts up to 4 `Screen`s (1 full, 2 side by side, 3-4 in a 2x2 grid),
+    decides which one has sound, and maps the TV remote's keys.
+  - `Screen.kt`: one video area with its own ExoPlayer and queue. Each video gets a fresh
+    player that sends the browser's headers and adds cookies per request host (`CookieJar`).
+  - `PlaybackBridge.kt`: hands commands from server threads to the player on the main thread,
+    and holds casts that arrive before the player screen opens.
   - `Pairing.kt`: PIN and token storage.
 - `extension/`
   - `background.js`: watches `webRequest` for streams per tab, gathers cookies, talks to the TV.
   - `lib/streams.js`: pure stream detection and selection logic (unit-tested).
   - `lib/tv.js`: TV API client.
-  - `popup.*`: pairing, Send to TV and the remote control.
+  - `popup.*`: pairing, Send to TV (target screen, play now or queue) and a remote card per screen.
 - Android vector drawables can't use gradients below API 24, so the icon and banner use a
   solid two-colour bar.

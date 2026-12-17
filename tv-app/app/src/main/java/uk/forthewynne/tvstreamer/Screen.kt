@@ -1,0 +1,240 @@
+package uk.forthewynne.tvstreamer
+
+import android.content.Context
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.PlayerView
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * One video area on the TV: its own player and its own queue. Up to four can show at once.
+ * Each video gets a fresh player, because every video brings its own headers and cookies.
+ */
+@UnstableApi
+class Screen(private val context: Context) {
+    val root = FrameLayout(context)
+    val playerView = PlayerView(context).apply {
+        setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+        controllerAutoShow = false
+        isFocusable = false
+    }
+    private val errorView = TextView(context).apply {
+        setBackgroundColor(ContextCompat.getColor(context, R.color.surface_dark))
+        setTextColor(ContextCompat.getColor(context, R.color.ink_light))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        setPadding(dp(20), dp(20), dp(20), dp(20))
+        visibility = View.GONE
+    }
+    private val label = TextView(context).apply {
+        setTextColor(ContextCompat.getColor(context, R.color.ink_light))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        setBackgroundColor(0x99000000.toInt())
+        setPadding(dp(8), dp(4), dp(8), dp(4))
+        maxLines = 1
+        visibility = View.GONE
+    }
+    /** Pink outline around the screen whose sound is playing, when several show. */
+    private val outline = View(context).apply {
+        background = GradientDrawable().apply {
+            setStroke(dp(3), ContextCompat.getColor(context, R.color.pink))
+            setColor(0)
+        }
+        visibility = View.GONE
+    }
+
+    var player: ExoPlayer? = null
+        private set
+    var current: CastRequest? = null
+        private set
+    val queue = ArrayList<CastRequest>()
+    private var lastError: String? = null
+    private var volume = 1f
+    var audible = true
+        private set
+
+    init {
+        root.addView(playerView, FrameLayout.LayoutParams(-1, -1))
+        root.addView(errorView, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { setMargins(dp(16), dp(16), dp(16), dp(16)) })
+        root.addView(label, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
+        root.addView(outline, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    fun play(request: CastRequest) {
+        releasePlayer()
+        errorView.visibility = View.GONE
+        lastError = null
+
+        // Headers the browser sent with the stream request. Cookies are added per request
+        // (they differ by host); the rest are sent with every request.
+        val skip = setOf("cookie", "host", "range", "content-length", "connection", "accept-encoding", "user-agent")
+        val headers = request.headers.filterKeys { it.lowercase() !in skip }
+        val http = DefaultHttpDataSource.Factory()
+            .setUserAgent(request.userAgent ?: DEFAULT_USER_AGENT)
+            .setDefaultRequestProperties(headers)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
+        val jar = CookieJar(request.cookies)
+        val dataSource = ResolvingDataSource.Factory(http) { spec ->
+            val cookie = jar.headerFor(spec.uri)
+            if (cookie == null) spec else spec.withAdditionalHeaders(mapOf("Cookie" to cookie))
+        }
+
+        val item = MediaItem.Builder()
+            .setUri(Uri.parse(request.url))
+            .setMimeType(request.mimeType ?: guessMimeType(request.url))
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(request.title).build())
+            .apply {
+                request.drm?.let {
+                    setDrmConfiguration(
+                        MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID)
+                            .setLicenseUri(it.licenseUrl)
+                            .setLicenseRequestHeaders(it.headers)
+                            .build()
+                    )
+                }
+            }
+            .build()
+
+        val p = ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
+            .build()
+        p.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                val text = context.getString(R.string.player_error, error.errorCodeName, error.cause?.message ?: error.message ?: "")
+                errorView.text = text
+                errorView.visibility = View.VISIBLE
+                lastError = text
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED && queue.isNotEmpty()) next()
+            }
+        })
+        p.setMediaItem(item)
+        if (!request.live && request.startPosition > 1) p.seekTo((request.startPosition * 1000).toLong())
+        p.volume = if (audible) volume else 0f
+        p.trackSelectionParameters = sizeLimit(p.trackSelectionParameters.buildUpon()).build()
+        p.playWhenReady = true
+        p.prepare()
+
+        player = p
+        current = request
+        playerView.player = p
+        label.text = request.title
+    }
+
+    /** Plays now if nothing is playing, otherwise adds to the end of the queue. */
+    fun enqueue(request: CastRequest) {
+        if (current == null) play(request) else queue += request
+    }
+
+    /** Skips to the next queued video. Returns false if the queue is empty. */
+    fun next(): Boolean {
+        if (queue.isEmpty()) return false
+        play(queue.removeAt(0))
+        return true
+    }
+
+    fun setVolume(value: Float) {
+        volume = value.coerceIn(0f, 1f)
+        player?.volume = if (audible) volume else 0f
+    }
+
+    /** Shows or hides the title, outline and sound, depending on whether several screens share the TV. */
+    fun setRole(audible: Boolean, multi: Boolean) {
+        this.audible = audible
+        player?.volume = if (audible) volume else 0f
+        outline.visibility = if (audible && multi) View.VISIBLE else View.GONE
+        label.visibility = if (multi) View.VISIBLE else View.GONE
+        if (!audible) playerView.hideController()
+    }
+
+    private var maxWidth = Int.MAX_VALUE
+    private var maxHeight = Int.MAX_VALUE
+
+    /** Caps the picked video quality, so a few small screens don't overload the TV's decoder. */
+    fun setMaxVideoSize(width: Int, height: Int) {
+        maxWidth = width
+        maxHeight = height
+        player?.let { it.trackSelectionParameters = sizeLimit(it.trackSelectionParameters.buildUpon()).build() }
+    }
+
+    private fun sizeLimit(b: androidx.media3.common.TrackSelectionParameters.Builder) =
+        if (maxWidth == Int.MAX_VALUE) b.clearVideoSizeConstraints() else b.setMaxVideoSize(maxWidth, maxHeight)
+
+    fun status(slot: Int): JSONObject {
+        val json = JSONObject().put("slot", slot).put("audio", audible)
+        val p = player
+        if (p == null) {
+            json.put("state", if (lastError != null) "error" else "idle")
+        } else {
+            json.put(
+                "state", when {
+                    p.playerError != null -> "error"
+                    p.playbackState == Player.STATE_ENDED -> "ended"
+                    p.playbackState == Player.STATE_BUFFERING -> "buffering"
+                    p.playbackState == Player.STATE_IDLE -> "idle"
+                    p.isPlaying -> "playing"
+                    else -> "paused"
+                }
+            )
+            json.put("playing", p.playWhenReady)
+            json.put("position", p.currentPosition / 1000.0)
+            if (p.duration != C.TIME_UNSET) json.put("duration", p.duration / 1000.0)
+            json.put("live", p.isCurrentMediaItemLive)
+            json.put("volume", volume.toDouble())
+        }
+        current?.let { json.put("title", it.title).put("url", it.url) }
+        lastError?.let { json.put("error", it) }
+        json.put("queue", JSONArray().apply { queue.forEach { put(JSONObject().put("title", it.title).put("url", it.url)) } })
+        return json
+    }
+
+    fun release() {
+        releasePlayer()
+        queue.clear()
+    }
+
+    private fun releasePlayer() {
+        player?.release()
+        player = null
+        current = null
+        playerView.player = null
+    }
+
+    private fun dp(v: Int) = (v * context.resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val DEFAULT_USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+
+        fun guessMimeType(url: String): String? {
+            val path = Uri.parse(url).path?.lowercase() ?: return null
+            return when {
+                path.endsWith(".m3u8") || path.endsWith(".m3u") -> MimeTypes.APPLICATION_M3U8
+                path.endsWith(".mpd") -> MimeTypes.APPLICATION_MPD
+                path.endsWith(".ism") || path.endsWith("/manifest") -> MimeTypes.APPLICATION_SS
+                else -> null // progressive (mp4, webm...) is detected from the content
+            }
+        }
+    }
+}

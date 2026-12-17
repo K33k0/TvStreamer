@@ -204,8 +204,12 @@ async function collectCookies(hosts) {
   return [...byKey.values()];
 }
 
-/** Sends the tab's video to the TV. `streamUrl` overrides the automatic choice. */
-async function sendTab(tab, streamUrl) {
+/**
+ * Sends the tab's video to the TV. `streamUrl` overrides the automatic choice. `mode` is
+ * "replace" (play on screen `slot`, by default the one with sound), "new" (open another
+ * screen) or "queue" (play after what's on screen `slot`).
+ */
+async function sendTab(tab, { streamUrl, mode = "replace", slot } = {}) {
   const tv = await tvClient();
   const video = await probeTab(tab.id);
   const state = await tabState(tab.id);
@@ -241,27 +245,45 @@ async function sendTab(tab, streamUrl) {
     cast.drm = { licenseUrl: state.license.url, headers: state.license.headers };
   }
 
-  await tv.play(cast);
-  if (video) await controlPageVideo(tab.id, video.frameId, "pause");
-  await chrome.storage.session.set({
-    cast: { tabId: tab.id, frameId: video?.frameId ?? 0, title: cast.title, url: stream.url, live: cast.live },
-  });
-  setBadge("TV", "#4338CA", `Playing on TV: ${cast.title}`);
-  return { url: stream.url };
+  cast.mode = mode;
+  if (slot !== undefined && slot !== null) cast.slot = slot;
+  const result = await tv.play(cast);
+  // A queued video waits its turn, so the browser keeps playing.
+  if (video && mode !== "queue") await controlPageVideo(tab.id, video.frameId, "pause");
+  await rememberCast(stream.url, { tabId: tab.id, frameId: video?.frameId ?? 0, live: cast.live });
+  setBadge("TV", "#4338CA", `On TV: ${cast.title}`);
+  return { url: stream.url, slot: result.slot };
 }
 
-/** Stops the TV and carries on in the browser from the same point. */
-async function bringBack() {
-  const { cast } = await chrome.storage.session.get("cast");
+/** Where each video sent to the TV came from (by stream URL), so it can be brought back. */
+async function rememberCast(url, source) {
+  const { casts = {} } = await chrome.storage.session.get("casts");
+  casts[url] = source;
+  const keys = Object.keys(casts);
+  if (keys.length > 30) delete casts[keys[0]];
+  await chrome.storage.session.set({ casts });
+}
+
+/**
+ * Closes one TV screen (by default the one with sound) and carries on in the browser
+ * from the same point.
+ */
+async function bringBack(slot) {
   const tv = await tvClient();
-  const status = await tv.control("stop");
-  await chrome.storage.session.remove("cast");
-  setBadge("", null, "Send video to TV");
-  if (!cast) return status;
+  const before = await tv.status();
+  const target = slot ?? before.audioSlot ?? 0;
+  const status = await tv.control("close", undefined, target);
+  const screen = (status.screens || []).find((s) => s.slot === target) || status;
+  if ((status.screens || []).length <= 1) setBadge("", null, "Send video to TV");
+  const { casts = {} } = await chrome.storage.session.get("casts");
+  const cast = screen.url && casts[screen.url];
+  if (!cast) return screen;
+  delete casts[screen.url];
+  await chrome.storage.session.set({ casts });
   try {
     const tab = await chrome.tabs.get(cast.tabId);
-    if (!cast.live && typeof status.position === "number") {
-      await controlPageVideo(tab.id, cast.frameId, "seek", status.position);
+    if (!cast.live && typeof screen.position === "number") {
+      await controlPageVideo(tab.id, cast.frameId, "seek", screen.position);
     }
     await controlPageVideo(tab.id, cast.frameId, "play");
     await chrome.tabs.update(tab.id, { active: true });
@@ -269,7 +291,7 @@ async function bringBack() {
   } catch {
     // The tab was closed; nothing to resume.
   }
-  return status;
+  return screen;
 }
 
 function setBadge(text, colour, title) {
@@ -290,7 +312,6 @@ const handlers = {
     const state = await tabState(tabId);
     const picked = pickStream(state.streams);
     const video = await probeTab(tabId);
-    const { cast } = await chrome.storage.session.get("cast");
     return {
       paired: !!(s.tvBase && s.token),
       tvBase: s.tvBase,
@@ -298,7 +319,6 @@ const handlers = {
       video,
       streams: state.streams.map((st) => ({ url: st.url, kind: st.kind, label: describe(st) })).reverse(),
       picked: video && /^https?:/i.test(video.src) ? video.src : picked?.url || null,
-      cast: cast || null,
     };
   },
   pair: ({ address, pin }) => pairWithTv(address, pin),
@@ -306,21 +326,20 @@ const handlers = {
     await chrome.storage.local.remove(["tvBase", "token", "tvName"]);
     return {};
   },
-  async send({ tabId, streamUrl }) {
-    return sendTab(await chrome.tabs.get(tabId), streamUrl);
+  async send({ tabId, streamUrl, mode, slot }) {
+    return sendTab(await chrome.tabs.get(tabId), { streamUrl, mode, slot });
   },
   async status() {
     return (await tvClient()).status();
   },
-  async control({ action, value }) {
-    const result = await (await tvClient()).control(action, value);
-    if (action === "stop") {
-      await chrome.storage.session.remove("cast");
+  async control({ action, value, slot }) {
+    const result = await (await tvClient()).control(action, value, slot);
+    if (action === "stop" || (action === "close" && (result.screens || []).length <= 1)) {
       setBadge("", null, "Send video to TV");
     }
     return result;
   },
-  bringBack: () => bringBack(),
+  bringBack: ({ slot }) => bringBack(slot),
 };
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
@@ -334,12 +353,23 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
 
 // ---------- Keyboard shortcuts and right-click menu ----------
 
+const MENU = {
+  "send-to-tv": { title: "Send video to TV", mode: "replace" },
+  "send-to-new-screen": { title: "Send video to a new TV screen", mode: "new" },
+  "queue-on-tv": { title: "Add video to TV queue", mode: "queue" },
+};
+
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({ id: "send-to-tv", title: "Send video to TV", contexts: ["video", "page"] });
+  chrome.contextMenus.removeAll(() => {
+    for (const [id, { title }] of Object.entries(MENU)) {
+      chrome.contextMenus.create({ id, title, contexts: ["video", "page"] });
+    }
+  });
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId === "send-to-tv" && tab) sendTab(tab).catch(reportError);
+  const item = MENU[info.menuItemId];
+  if (item && tab) sendTab(tab, { mode: item.mode }).catch(reportError);
 });
 
 chrome.commands.onCommand.addListener(async (command, tab) => {
