@@ -11,6 +11,8 @@
 }
 
 * { box-sizing: border-box; }
+/* Elements given display rules below must still hide when marked hidden. */
+[hidden] { display: none !important; }
 
 body {
   width: 340px;

@@ -1,4 +1,5 @@
 import { pairWithTv } from "./lib/tv.js";
+import { classify, describe } from "./lib/streams.js";
 
 const $ = (id) => document.getElementById(id);
 let tab;
@@ -55,9 +56,14 @@ async function render() {
   const state = await call("getState", { tabId: tab.id });
 
   // What can be sent from this tab.
+  // The page's own <video src> may not be among the streams seen on the network; list it first.
+  const choices = [...state.streams];
+  if (state.picked && !choices.some((s) => s.url === state.picked)) {
+    choices.unshift({ url: state.picked, label: `Page video · ${describe({ url: state.picked, kind: classify(state.picked) || "file" })}` });
+  }
   const select = $("stream");
-  select.replaceChildren(...state.streams.map((s) => new Option(s.label, s.url, false, s.url === state.picked)));
-  $("stream-label").hidden = state.streams.length < 2;
+  select.replaceChildren(...choices.map((s) => new Option(s.label, s.url, false, s.url === state.picked)));
+  $("stream-label").hidden = choices.length < 2;
   if (state.video) {
     const where = state.video.live ? "live" : `at ${fmt(state.video.time)}`;
     $("video-hint").textContent = state.picked
