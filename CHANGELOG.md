@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   **Update to x.y.z**: press it to download the release and install it over the current
   version, keeping your pairing. The extension popup also says when an update is waiting.
   The first time, Fire OS asks you to allow TvStreamer to install apps.
+- A "Buy me a coffee" link to Ko-fi in the extension popup, on the TV app's home screen and
+  in the README, plus a Sponsor button on the GitHub repository.
 
 ## [0.3.0] - 2026-12-17
 
