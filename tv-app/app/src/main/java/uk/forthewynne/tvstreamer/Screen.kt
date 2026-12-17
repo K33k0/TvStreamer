@@ -169,9 +169,9 @@ class Screen(private val context: Context) {
         label.text = request.title
     }
 
-    /** Plays now if nothing is playing, otherwise adds to the end of the queue. */
+    /** Plays now if nothing is playing (or the video has finished), otherwise adds to the end of the queue. */
     fun enqueue(request: CastRequest) {
-        if (current == null) play(request) else queue += request
+        if (current == null || (player?.playbackState == Player.STATE_ENDED && queue.isEmpty())) play(request) else queue += request
     }
 
     /** Skips to the next queued video. Returns false if the queue is empty. */
