@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The TV app APK is signed with a fixed release key, so future releases install over the
+  previous one and keep your pairing. Upgrading from 0.1.0 still needs an uninstall first.
+
 ## [0.2.0] - 2026-12-17
 
 ### Added
