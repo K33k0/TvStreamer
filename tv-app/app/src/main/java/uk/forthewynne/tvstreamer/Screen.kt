@@ -18,6 +18,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import android.util.Log
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
@@ -36,6 +39,7 @@ class Screen(private val context: Context) {
     val root = FrameLayout(context)
     val playerView = PlayerView(context).apply {
         setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+        setShowSubtitleButton(true)
         controllerAutoShow = false
         isFocusable = false
     }
@@ -96,15 +100,27 @@ class Screen(private val context: Context) {
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000)
         val jar = CookieJar(request.cookies)
-        val dataSource = ResolvingDataSource.Factory(http) { spec ->
+        val session = ResolvingDataSource.Factory(http) { spec ->
             spec.withAdditionalHeaders(sessionFor(request, jar, spec.uri))
         }
+        // Also reads data: URIs, for subtitles the browser sent as text.
+        val dataSource = DefaultDataSource.Factory(context, session)
 
         val item = MediaItem.Builder()
             .setUri(Uri.parse(request.url))
             .setMimeType(request.mimeType ?: guessMimeType(request.url))
             .setMediaMetadata(MediaMetadata.Builder().setTitle(request.title).build())
             .apply {
+                setSubtitleConfigurations(request.subtitles.map { s ->
+                    val uri = s.url?.let(Uri::parse)
+                        ?: Uri.parse("data:${s.mimeType};base64," + android.util.Base64.encodeToString(s.data!!.toByteArray(), android.util.Base64.NO_WRAP))
+                    MediaItem.SubtitleConfiguration.Builder(uri)
+                        .setMimeType(s.mimeType)
+                        .setLanguage(s.language)
+                        .setLabel(s.label)
+                        .setSelectionFlags(if (s.default) C.SELECTION_FLAG_DEFAULT else 0)
+                        .build()
+                })
                 request.drm?.let {
                     setDrmConfiguration(
                         MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID)
@@ -163,6 +179,37 @@ class Screen(private val context: Context) {
         if (queue.isEmpty()) return false
         play(queue.removeAt(0))
         return true
+    }
+
+    /** Every subtitle track of the current video, in a fixed order: (group, index in group). */
+    private fun subtitleTracks(): List<Pair<Tracks.Group, Int>> =
+        player?.currentTracks?.groups.orEmpty()
+            .filter { it.type == C.TRACK_TYPE_TEXT }
+            .flatMap { g -> (0 until g.length).filter { g.isTrackSupported(it) }.map { g to it } }
+
+    private var lastSubtitle = 0
+
+    /** Shows subtitle track [index] (see status), or none for -1; null switches them on or off. */
+    fun selectSubtitle(index: Int?) {
+        val p = player ?: return
+        val tracks = subtitleTracks()
+        require(tracks.isNotEmpty()) { "This video has no subtitles" }
+        val selected = tracks.indexOfFirst { (g, i) -> g.isTrackSelected(i) }
+        val target = index ?: if (selected >= 0) -1 else lastSubtitle.coerceIn(0, tracks.size - 1)
+        val params = p.trackSelectionParameters.buildUpon()
+        if (target < 0) {
+            params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        } else {
+            require(target in tracks.indices) { "No subtitle track ${target + 1}" }
+            val (group, i) = tracks[target]
+            params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
+            lastSubtitle = target
+        }
+        p.trackSelectionParameters = params.build()
+        // A track that wasn't showing may have dropped its cues for the part already played
+        // (e.g. one long cue from the start). Reloading from here brings them back.
+        if (target >= 0 && target != selected && !p.isCurrentMediaItemLive) p.seekTo(p.currentPosition)
     }
 
     fun setVolume(value: Float) {
@@ -229,6 +276,16 @@ class Screen(private val context: Context) {
             if (p.duration != C.TIME_UNSET) json.put("duration", p.duration / 1000.0)
             json.put("live", p.isCurrentMediaItemLive)
             json.put("volume", volume.toDouble())
+            val subs = subtitleTracks()
+            if (subs.isNotEmpty()) {
+                json.put("subtitles", JSONArray().apply {
+                    subs.forEach { (g, i) ->
+                        val f = g.getTrackFormat(i)
+                        put(JSONObject().put("label", f.label ?: f.language ?: "Subtitles").put("language", f.language ?: ""))
+                    }
+                })
+                json.put("subtitle", subs.indexOfFirst { (g, i) -> g.isTrackSelected(i) })
+            }
         }
         current?.let { json.put("title", it.title).put("url", it.url) }
         lastError?.let { json.put("error", it) }

@@ -150,7 +150,8 @@ class CastServer(
     companion object {
         const val PORT = 8765
         private const val TAG = "CastServer"
-        private const val MAX_BODY = 1024 * 1024
+        // Room for cookies, headers and subtitles sent as text.
+        private const val MAX_BODY = 4 * 1024 * 1024
     }
 }
 

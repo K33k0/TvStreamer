@@ -183,4 +183,7 @@ kbd { font: 10.5px "JetBrains Mono", Consolas, monospace; padding: 0 3px; border
 .layout-switch button[aria-checked="true"] { background: var(--surface-2); color: var(--indigo-light); }
 .layout-switch button:hover { color: var(--ink-light); }
 .layout-switch .layout { width: 22px; height: 14px; }
+.controls .cc[aria-pressed="true"] { color: var(--indigo-light); background: var(--surface-2); }
+.controls .cc-select { width: auto; max-width: 92px; margin-left: 4px; padding: 4px 6px; font-size: 12px; }
+.controls .cc-select.on { border-color: var(--indigo-light); color: var(--indigo-light); }
 

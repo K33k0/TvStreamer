@@ -134,3 +134,77 @@ export function cookieDomainsFor(host) {
   for (let i = 0; i <= parts.length - 2; i++) out.push(parts.slice(i).join("."));
   return out;
 }
+
+// ---------- Subtitles ----------
+
+const SUBTITLE_TYPES = [
+  [/\.(?:vtt|webvtt)(?:[?#]|$)/i, "text/vtt", "text/vtt"],
+  [/\.srt(?:[?#]|$)/i, "application/x-subrip", "subrip"],
+  [/\.(?:ttml|dfxp)(?:[?#]|$)/i, "application/ttml+xml", "ttml"],
+];
+const MAX_INLINE_SUBTITLE = 400 * 1024;
+const MAX_SUBTITLES = 6;
+
+/** The subtitle format of a file the page loaded ("text/vtt", ...), or null if it isn't one. */
+export function subtitleType(url, contentType = "") {
+  const ct = contentType.toLowerCase();
+  for (const [re, mime, ctPart] of SUBTITLE_TYPES) if (ct.includes(ctPart) || (!ct.startsWith("video/") && re.test(url))) return mime;
+  return null;
+}
+
+/** A guess at the language from a file name such as "movie.en.vtt" or "subs_eng.srt". */
+export function languageFromUrl(url) {
+  const name = (url.split(/[?#]/)[0].split("/").pop() || "").toLowerCase();
+  const m = /(?:^|[._-])([a-z]{2,3}(?:-[a-z]{2})?)\.(?:vtt|webvtt|srt|ttml|dfxp)$/.exec(name);
+  return m ? m[1] : "";
+}
+
+function vttTime(seconds) {
+  const ms = Math.max(0, Math.round(seconds * 1000));
+  const h = Math.floor(ms / 3600000);
+  const m = Math.floor(ms / 60000) % 60;
+  const s = Math.floor(ms / 1000) % 60;
+  const pad = (n, w = 2) => String(n).padStart(w, "0");
+  return `${pad(h)}:${pad(m)}:${pad(s)}.${pad(ms % 1000, 3)}`;
+}
+
+/** Turns cues read from a page's text track ([{start, end, text}]) into a WebVTT file. */
+export function toWebVtt(cues) {
+  const body = cues
+    .filter((c) => Number.isFinite(c.start) && Number.isFinite(c.end) && c.end > c.start && c.text)
+    .map((c) => `${vttTime(c.start)} --> ${vttTime(c.end)}\n${String(c.text).replace(/\r/g, "").replace(/\n{2,}/g, "\n")}`)
+    .join("\n\n");
+  return `WEBVTT\n\n${body}\n`;
+}
+
+/**
+ * The subtitle tracks to send with a video, as [{url | data, mimeType, language, label, default}].
+ * Tracks on the page's <video> come first: by address when it's a real file, else as the cues the
+ * page loaded. Subtitle files seen on the network are added for plain video files only: HLS and
+ * DASH carry their own subtitle tracks, which the TV finds in the stream itself.
+ */
+export function pickSubtitles(pageTracks = [], networkSubtitles = [], streamKind = "") {
+  const out = [];
+  const seen = new Set();
+  for (const t of pageTracks) {
+    const common = { language: t.language || "", label: t.label || t.language || "Subtitles", default: !!t.showing };
+    if (t.src && /^https?:/i.test(t.src)) {
+      if (seen.has(t.src)) continue;
+      seen.add(t.src);
+      out.push({ url: t.src, mimeType: subtitleType(t.src) || "text/vtt", ...common });
+    } else if (t.cues?.length) {
+      const data = toWebVtt(t.cues);
+      if (data.length <= MAX_INLINE_SUBTITLE) out.push({ data, mimeType: "text/vtt", ...common });
+    }
+  }
+  if (streamKind !== "hls" && streamKind !== "dash") {
+    for (const s of networkSubtitles) {
+      if (seen.has(s.url)) continue;
+      seen.add(s.url);
+      const language = languageFromUrl(s.url);
+      const name = decodeURIComponent(s.url.split(/[?#]/)[0].split("/").pop() || "Subtitles");
+      out.push({ url: s.url, mimeType: s.mimeType, language, label: language || name, default: false });
+    }
+  }
+  return out.slice(0, MAX_SUBTITLES);
+}

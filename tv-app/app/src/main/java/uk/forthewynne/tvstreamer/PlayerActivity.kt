@@ -82,6 +82,8 @@ class PlayerActivity : AppCompatActivity(), PlayerHost {
             "close" -> closeScreen(index)
             // value 1 = corner (picture in picture), 0 = split; no value switches.
             "pip" -> setLayout(if (value == null) layout != Layout.PIP else value != 0.0)
+            // value: subtitle track number from status, -1 = off, none = switch on/off.
+            "subtitles" -> screen.selectSubtitle(value?.toInt())
             "removeQueued" -> {
                 val i = value?.toInt() ?: throw IllegalArgumentException("Say which queued video to remove")
                 require(i in screen.queue.indices) { "No queued video ${i + 1}" }
