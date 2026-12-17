@@ -56,6 +56,8 @@ Click the TvStreamer icon. It searches your network and lists the TVs it finds: 
 - **Picture in picture:** the switch next to **On the TV** picks **Split** or **Corner**. In Corner, the video with sound fills the TV and the others play small down the right-hand side. A video sent to a new screen goes into the corner, and choosing a screen's speaker makes it the big one. On the remote, the arrows change which video is big and **Menu** (☰) switches between Split and Corner.
 - **Sound:** only one screen plays sound, outlined in pink. Click the speaker on a screen's card in the popup, or use the TV remote's arrow keys. On the remote, **OK** shows that screen's controls and **Back** closes it.
 - **Queue:** pick a screen and press **Add to queue**. That screen plays the video when its current one ends. A screen's card shows **Up next**; open it to remove videos, or press the skip button to jump ahead. The right-click menu also has **Add video to TV queue** and **Send video to a new TV screen**.
+- **Next episode:** when a video sent to the TV is two minutes from its end, TvStreamer moves its browser tab on to the next episode (a **Next episode** link or button, or a link to the next number in the address, such as `s01e05` → `s01e06`) and queues it on the same screen, so a whole series plays on. If the page has already moved on by itself, that video is queued. A screen's card says what comes next; its switch turns this off for that video. The tab must stay open.
+- **Every video tab:** when other tabs have videos too, **Queue the other N video tabs too** under **Play on TV** queues them all, in tab order, on the chosen screen.
 - **Subtitles:** subtitles on the page go to the TV with the video: `<track>` files, tracks a player builds from script, and subtitle files the page loads. HLS and DASH streams bring their own. If the page was showing subtitles, the TV shows them too. A screen's card gets **CC**: a switch for one track, or a list to pick the language when there are several. On the TV, press **OK** and use the player's subtitle button.
 - **Control:** each screen has a card in the popup that works as a remote: drag the bar to seek, back 10 s, play/pause, forward 30 s, and × to close. **Stop all** closes every screen.
 - **Bring back:** **Bring back** on a screen's card closes that screen and carries on in the browser from the same point. **Alt+Shift+B** does this for the screen with sound.
@@ -72,6 +74,8 @@ Doesn't work with:
 - **YouTube.** It doesn't use standard stream URLs. Use the YouTube app's own cast feature.
 - **Streams locked to the browser session** in ways that can't be copied (one-time tokens, per-request signatures made in JavaScript).
 - **Older Fire TV sticks on Fire OS 5** can fail on HTTPS sites that use Let's Encrypt certificates, because Android 5 doesn't trust them.
+
+Signed stream addresses expire, so a tab queued a long time ahead may fail when its turn comes. Send it again from its tab.
 
 If the TV can't play a stream, it shows the error, and the popup shows it too.
 

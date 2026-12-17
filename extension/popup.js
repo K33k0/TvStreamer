@@ -198,6 +198,12 @@ function showPage(state) {
   $("stream-count").textContent = choices.length > 1 ? `${choices.length} found` : "";
   $("stream-picker").hidden = choices.length < 2;
 
+  const others = state.others || [];
+  const queueTabs = $("queue-tabs");
+  queueTabs.hidden = !others.length;
+  queueTabs.textContent = `Queue ${others.length === 1 ? "the other video tab" : `the other ${others.length} video tabs`} too`;
+  queueTabs.title = others.map((o) => o.title).join("\n");
+
   const canSend = !!chosen;
   $("send").disabled = $("queue").disabled = !canSend;
   if (state.video && canSend) {
@@ -301,7 +307,7 @@ function renderScreens() {
   $("stop-all").hidden = !multi;
   renderLayoutSwitch(screens.length);
   // Rebuild the cards only when something structural changes, so clicks aren't lost mid-poll.
-  const signature = JSON.stringify([tvLayout, screens.map((s) => [s.slot, s.url, s.title, s.playing, s.audio, s.live, (s.queue || []).map((q) => q.url), (s.subtitles || []).map((t) => t.label), s.subtitle])]);
+  const signature = JSON.stringify([tvLayout, screens.map((s) => [s.slot, s.url, s.title, s.playing, s.audio, s.live, (s.queue || []).map((q) => q.url), (s.subtitles || []).map((t) => t.label), s.subtitle, s.follow])]);
   if (signature !== screensSignature) {
     screensSignature = signature;
     $("screens").replaceChildren(...screens.map((s, i) => screenCard(s, i, screens.length, multi)));
@@ -347,6 +353,31 @@ function screenCard(s, index, count, multi) {
         iconButton("close", `Remove ${q.title} from the queue`, control("removeQueued", i))))))
     : null;
 
+  // What happens when this video ends: the next episode from its page, unless switched off.
+  const f = s.follow;
+  const followBox = f && !queue.length && f.queued !== "done"
+    ? el("div", { className: `follow${f.on ? " on" : ""}` },
+      el("span", {
+        textContent: !f.on ? "Next episode: off"
+          : f.queued === "failed" ? f.error || "Couldn't queue the next episode."
+          : f.queued ? "Finding the next episode…"
+          : `Then: ${f.next || "the next episode, if the page has one"}`,
+        title: f.on && f.queued === "failed" ? f.error || "" : "When this video ends, TvStreamer moves its tab on to the next episode and plays it here.",
+      }),
+      el("button", {
+        className: "switch",
+        attrs: { role: "switch", "aria-checked": String(f.on), "aria-label": "Play the next episode automatically" },
+        title: f.on ? "Stop after this video" : "Play the next episode from the page after this one",
+        onclick: (ev) => run(ev.currentTarget, async () => {
+          await call("follow", { url: s.url, on: !f.on });
+          f.on = !f.on;
+          f.queued = f.error = null;
+          screensSignature = "";
+          renderScreens();
+        }),
+      }))
+    : null;
+
   return el("div", { className: `screen${multi && s.audio ? " audio" : ""}`, dataset: { slot } },
     el("div", { className: "screen-head" },
       multi ? layoutIcon(count, index) : null,
@@ -375,7 +406,8 @@ function screenCard(s, index, count, multi) {
         onclick: (ev) => run(ev.currentTarget, async () => { await call("bringBack", { slot }); say("Carrying on in the browser."); }),
       }, icon("laptop"), crowded ? null : "Bring back"),
       iconButton("close", multi ? "Close this screen" : "Stop", control("close"))),
-    queueBox);
+    queueBox,
+    followBox);
 }
 
 /** Split / Corner switch: how the TV arranges several screens. Shown once something is playing. */
@@ -450,6 +482,17 @@ async function send(kind) {
 
 $("send").addEventListener("click", () => run($("send"), () => send("play"), "Sending to the TV…"));
 $("queue").addEventListener("click", () => run($("queue"), () => send("queue"), "Adding to the queue…"));
+$("queue-tabs").addEventListener("click", () => run($("queue-tabs"), async () => {
+  const others = pageState?.others || [];
+  const hasScreens = tvScreens.length > 0;
+  const toNew = hasScreens && target === "new";
+  const r = await call("queueTabs", { tabIds: others.map((o) => o.id), slot: toNew || !hasScreens ? undefined : target, newScreen: toNew });
+  say(r.failed.length
+    ? `Queued ${r.queued} of ${others.length} on screen ${r.slot + 1}. ${r.failed[0]}`
+    : `Queued ${r.queued} ${r.queued === 1 ? "video" : "videos"} on screen ${r.slot + 1}.`, r.failed.length > 0);
+  targetsSignature = "";
+  checkPage();
+}, "Queueing the other tabs…"));
 $("stop-all").addEventListener("click", () => run($("stop-all"), async () => {
   await call("control", { action: "stop" });
   say("Stopped everything on the TV.");

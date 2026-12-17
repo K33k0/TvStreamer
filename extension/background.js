@@ -5,6 +5,7 @@ import {
 } from "./lib/streams.js";
 import { TvClient, pairWithTv } from "./lib/tv.js";
 import { scan, subnetsToSearch } from "./lib/discover.js";
+import { describeNext, normalise, pickNextEpisode } from "./lib/next.js";
 
 const PROBE_TIMEOUT_MS = 2000;
 
@@ -178,6 +179,9 @@ function pageVideo(action, value) {
   const video = videos.sort((a, b) => score(b) - score(a))[0];
   if (!video) return null;
   if (action === "pause") video.pause();
+  if (action === "pause-unmute") { video.pause(); video.muted = false; }
+  // Start a new episode's player so it loads its stream; muted, which browsers always allow.
+  if (action === "mute-play") { video.muted = true; video.play().catch(() => {}); }
   if (action === "play") video.play().catch(() => {});
   if (action === "seek" && Number.isFinite(value)) video.currentTime = value;
   const r = video.getBoundingClientRect();
@@ -322,10 +326,12 @@ async function collectCookies(hosts) {
  * "replace" (play on screen `slot`, by default the one with sound), "new" (open another
  * screen) or "queue" (play after what's on screen `slot`).
  */
-async function sendTab(tab, { streamUrl, mode = "replace", slot } = {}) {
+async function sendTab(tab, { streamUrl, mode = "replace", slot, since = 0, fromStart = false, pause = false } = {}) {
   const tv = await tvClient();
   const video = await probeTab(tab.id);
   const state = await tabState(tab.id);
+  // Only streams the page loaded after `since` (a new episode in a page that didn't reload).
+  const streams = since ? state.streams.filter((s) => s.time >= since) : state.streams;
 
   let stream;
   if (streamUrl) {
@@ -334,7 +340,7 @@ async function sendTab(tab, { streamUrl, mode = "replace", slot } = {}) {
     // A plain <video src="..."> - play that exact file.
     stream = state.streams.find((s) => s.url === video.src) || { url: video.src, kind: classify(video.src) || "file", headers: {} };
   } else {
-    stream = pickStream(state.streams);
+    stream = pickStream(streams);
   }
   if (!stream) {
     throw new Error("No video stream found on this page yet. Start the video playing for a few seconds, then try again.");
@@ -360,7 +366,7 @@ async function sendTab(tab, { streamUrl, mode = "replace", slot } = {}) {
     cookies: await collectCookies([hostOf(stream.url), ...state.hosts]),
     // Exactly what the browser sent to each video server (cookies included). The TV replays it.
     hostHeaders: state.sessions || {},
-    startPosition: video && !video.live ? video.time : 0,
+    startPosition: video && !video.live && !fromStart ? video.time : 0,
     live: !!video?.live,
     // Read the tracks again with their cues: too much to copy on every popup poll.
     subtitles: pickSubtitles(
@@ -375,8 +381,15 @@ async function sendTab(tab, { streamUrl, mode = "replace", slot } = {}) {
   if (slot !== undefined && slot !== null) cast.slot = slot;
   const result = await tv.play(cast);
   // A queued video waits its turn, so the browser keeps playing.
-  if (video && mode !== "queue") await controlPageVideo(tab.id, video.frameId, "pause");
-  await rememberCast(stream.url, { tabId: tab.id, frameId: video?.frameId ?? 0, live: cast.live });
+  if (video && (mode !== "queue" || pause)) await controlPageVideo(tab.id, video.frameId, pause ? "pause-unmute" : "pause");
+  const { autoNext = true } = await chrome.storage.local.get("autoNext");
+  const next = cast.live ? null : await findNextEpisode(tab);
+  await rememberCast(stream.url, {
+    tabId: tab.id, frameId: video?.frameId ?? 0, live: cast.live, pageUrl: tab.url, title: cast.title, sentAt: Date.now(),
+    // Follow the series: queue the next episode from this page when this one nears its end.
+    follow: autoNext && !cast.live, next: next ? describeNext(next) : null,
+  });
+  if (autoNext && !cast.live) startFollowing();
   setBadge("TV", "#4338CA", `On TV: ${cast.title}`);
   return { url: stream.url, slot: result.slot };
 }
@@ -388,6 +401,198 @@ async function rememberCast(url, source) {
   const keys = Object.keys(casts);
   if (keys.length > 30) delete casts[keys[0]];
   await chrome.storage.session.set({ casts });
+}
+
+// ---------- Following a series: the next episode ----------
+
+// Runs inside the page (every frame). Lists links and buttons that might be "next episode", tagging
+// each so it can be clicked later; or, given an id, clicks that one.
+function pageNext(clickId) {
+  const ATTR = "data-tvstreamer-next";
+  const els = [];
+  const walk = (root) => {
+    root.querySelectorAll("a[href], button, [role=button], [role=link], [aria-label], [class*=next i]").forEach((e) => els.push(e));
+    root.querySelectorAll("*").forEach((e) => { if (e.shadowRoot) walk(e.shadowRoot); });
+  };
+  walk(document);
+  if (clickId) {
+    const e = els.find((x) => x.getAttribute(ATTR) === clickId);
+    if (!e) return false;
+    e.click();
+    return true;
+  }
+  const out = [];
+  for (const e of els) {
+    if (out.length >= 1500) break;
+    const text = (e.innerText || e.textContent || "").trim();
+    if (text.length > 120) continue;
+    const link = e.tagName === "A" ? e : e.closest?.("a[href]");
+    const href = link && /^https?:/i.test(link.href) ? link.href : "";
+    const id = `${out.length}-${Math.random().toString(36).slice(2, 8)}`;
+    e.setAttribute(ATTR, id);
+    out.push({
+      id, href, text,
+      tag: e.tagName.toLowerCase(),
+      aria: e.getAttribute("aria-label") || "",
+      title: e.getAttribute("title") || "",
+      cls: `${typeof e.className === "string" ? e.className : ""} ${e.id || ""}`,
+      rel: link?.getAttribute("rel") || "",
+      hidden: e.getClientRects().length === 0,
+    });
+  }
+  return out;
+}
+
+/** The page's most likely "next episode" link or button, with the frame it is in, or null. */
+async function findNextEpisode(tab) {
+  let results = [];
+  try {
+    results = await withTimeout(
+      chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: pageNext, args: [null] }),
+      PROBE_TIMEOUT_MS, [],
+    );
+  } catch {
+    return null;
+  }
+  const candidates = results.flatMap((r) => (r.result || []).map((c) => ({ ...c, frameId: r.frameId })));
+  return pickNextEpisode(candidates, tab.url);
+}
+
+const FOLLOW_ALARM = "follow-series";
+const NEXT_LEAD_S = 120; // start finding the next episode this long before the end
+const STREAM_WAIT_MS = 45_000;
+
+function startFollowing() {
+  chrome.alarms.create(FOLLOW_ALARM, { periodInMinutes: 0.5 });
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === FOLLOW_ALARM) checkFollow().catch(() => {});
+});
+
+async function updateCast(url, change) {
+  const { casts = {} } = await chrome.storage.session.get("casts");
+  if (!casts[url]) return null;
+  Object.assign(casts[url], change);
+  await chrome.storage.session.set({ casts });
+  return casts[url];
+}
+
+const preparing = new Set();
+
+/**
+ * Looks at what the TV is playing. A followed video near its end (or finished) with nothing queued
+ * after it gets the next episode queued. Stops checking once nothing on the TV is followed.
+ */
+async function checkFollow(status) {
+  const { casts = {} } = await chrome.storage.session.get("casts");
+  const followed = Object.entries(casts).filter(([, c]) => c.follow && !c.nextQueued);
+  if (!followed.length) return chrome.alarms.clear(FOLLOW_ALARM);
+  if (!status) {
+    try { status = await (await tvClient()).status(); } catch { return; }
+  }
+  const screens = status.screens || [];
+  const onTv = new Set(screens.flatMap((s) => [s.url, ...(s.queue || []).map((q) => q.url)]));
+  for (const [url, cast] of followed) {
+    // Closed on the TV: nothing to follow any more.
+    if (!onTv.has(url)) { await updateCast(url, { follow: false }); continue; }
+    const screen = screens.find((s) => s.url === url);
+    if (!screen || (screen.queue || []).length || preparing.has(url)) continue;
+    const left = screen.duration > 0 ? screen.duration - screen.position : Infinity;
+    if (screen.state === "ended" || left < NEXT_LEAD_S) {
+      preparing.add(url);
+      queueNextEpisode(url, cast, screen.slot)
+        .then(() => updateCast(url, { nextQueued: "done" }))
+        .catch((e) => updateCast(url, { nextQueued: "failed", nextError: e.message }))
+        .finally(() => preparing.delete(url));
+    }
+  }
+}
+
+/** Waits for the tab to load a video stream after `since`. */
+async function waitForStream(tabId, since, frameId) {
+  const end = Date.now() + STREAM_WAIT_MS;
+  let nudged = 0;
+  while (Date.now() < end) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const state = await tabState(tabId);
+    if (state.streams.some((s) => s.time >= since)) {
+      await new Promise((r) => setTimeout(r, 1500)); // let the player pick its quality first
+      return true;
+    }
+    // Players often wait for a click before loading anything: start the video, muted.
+    if (Date.now() - since > 4000 && Date.now() - nudged > 5000) {
+      nudged = Date.now();
+      const video = await probeTab(tabId);
+      if (video) await controlPageVideo(tabId, video.frameId ?? frameId ?? 0, "mute-play");
+    }
+  }
+  return false;
+}
+
+/** Moves the source tab on to the next episode and queues it on the TV after this one. */
+async function queueNextEpisode(url, cast, slot) {
+  let tab;
+  try { tab = await chrome.tabs.get(cast.tabId); } catch { throw new Error("The video's tab was closed."); }
+  let since = Date.now();
+  const sameSite = (a, b) => { try { return new URL(a).origin === new URL(b).origin; } catch { return false; } };
+  if (normalise(tab.url) !== normalise(cast.pageUrl) && sameSite(tab.url, cast.pageUrl)) {
+    // The page has already moved on to another video (by itself, or someone clicked on).
+    since = cast.sentAt || 0;
+    const state = await tabState(tab.id);
+    if (!state.streams.some((st) => st.time >= since) && !(await waitForStream(tab.id, since))) throw new Error("The next video didn't start.");
+  } else {
+    const next = await findNextEpisode(tab);
+    if (!next) throw new Error("No next episode on the page.");
+    if (next.href && next.frameId === 0) {
+      await chrome.tabs.update(tab.id, { url: next.href });
+    } else {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [next.frameId] }, func: pageNext, args: [next.id] });
+    }
+    if (!(await waitForStream(tab.id, since, next.frameId))) throw new Error("The next episode's video didn't load.");
+  }
+  tab = await chrome.tabs.get(cast.tabId);
+  // Only streams loaded since the switch: a page that swaps videos without reloading still lists the old one.
+  await sendTab(tab, { mode: "queue", slot, since, fromStart: true, pause: true });
+}
+
+/** Other tabs with a video stream found, in tab order, leaving out ones already on the TV. */
+async function otherVideoTabs(tabId) {
+  const { casts = {} } = await chrome.storage.session.get("casts");
+  const onTv = new Set(Object.values(casts).map((c) => c.tabId));
+  const out = [];
+  for (const t of await chrome.tabs.query({})) {
+    if (t.id === tabId || onTv.has(t.id) || !/^https?:/i.test(t.url || "")) continue;
+    const state = await tabState(t.id);
+    if (state.streams.length) out.push({ id: t.id, title: t.title || t.url, windowId: t.windowId, index: t.index });
+  }
+  return out.sort((a, b) => (a.windowId - b.windowId) || (a.index - b.index)).map(({ id, title }) => ({ id, title }));
+}
+
+/** Queues several tabs' videos on one screen, in order. The first opens a new screen if asked. */
+async function queueTabs(tabIds, slot, newScreen) {
+  let target = slot;
+  const queued = [];
+  const failed = [];
+  for (const [i, id] of tabIds.entries()) {
+    let tab;
+    try {
+      tab = await chrome.tabs.get(id);
+      const r = await sendTab(tab, { mode: i === 0 && newScreen ? "new" : "queue", slot: target, pause: true });
+      target = r.slot;
+      queued.push(tab.title);
+    } catch (e) {
+      failed.push(`${tab?.title || "A tab"}: ${e.message}`);
+    }
+  }
+  return { queued: queued.length, failed, slot: target };
+}
+
+/** Switches following on or off for the video `url` on the TV. */
+async function setFollow(url, on) {
+  const cast = await updateCast(url, { follow: on, nextQueued: null, nextError: null });
+  if (on && cast) startFollowing();
+  return cast;
 }
 
 /**
@@ -448,6 +653,7 @@ const handlers = {
         .filter((st) => !state.redirects?.[st.url])
         .map((st) => ({ url: st.url, kind: st.kind, label: describe(st) }))
         .reverse(),
+      others: await otherVideoTabs(tabId),
       picked: resolveRedirects(video && /^https?:/i.test(video.src) ? video.src : picked?.url || null, state.redirects) || null,
     };
   },
@@ -462,6 +668,13 @@ const handlers = {
   async status() {
     const tv = await tvClient();
     const status = await tv.status();
+    checkFollow(status).catch(() => {});
+    // What each screen will do when its video ends, for the popup.
+    const { casts = {} } = await chrome.storage.session.get("casts");
+    for (const s of status.screens || []) {
+      const cast = s.url && casts[s.url];
+      if (cast && !cast.live) s.follow = { on: !!cast.follow, next: cast.next, queued: cast.nextQueued || null, error: cast.nextError || null };
+    }
     // Browsers paired before TVs had ids learn this one's now, so they can find it if its address changes.
     const { tvId } = await settings();
     if (!tvId) {
@@ -478,6 +691,8 @@ const handlers = {
     return result;
   },
   bringBack: ({ slot }) => bringBack(slot),
+  follow: ({ url, on }) => setFollow(url, on),
+  queueTabs: ({ tabIds, slot, newScreen }) => queueTabs(tabIds, slot, newScreen),
 };
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {

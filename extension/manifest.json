@@ -6,7 +6,7 @@
   "description": "Send the video you're watching to your Android TV or Fire TV. The TV streams it directly, like picture-in-picture on the big screen. By For The Wynne.",
   "author": "For The Wynne",
   "minimum_chrome_version": "116",
-  "permissions": ["webRequest", "cookies", "storage", "scripting", "tabs", "contextMenus"],
+  "permissions": ["webRequest", "cookies", "storage", "scripting", "tabs", "contextMenus", "alarms"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js", "type": "module" },
   "action": {

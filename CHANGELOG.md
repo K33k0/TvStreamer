@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Next episode: when a video on the TV nears its end, TvStreamer moves its tab on to the next
+  episode and queues it on the same screen, so a series keeps playing. It finds the page's
+  **Next episode** link or button, or a link to the next episode number. Each screen's card
+  says what's next, with a switch to stop after the current video.
+- **Queue the other video tabs too**: one click queues the videos in all your other tabs.
+
+### Fixed
+
+- A video queued on a screen whose video had already finished now plays straight away instead
+  of waiting.
+
 ## [0.4.0] - 2026-12-17
 
 ### Added
