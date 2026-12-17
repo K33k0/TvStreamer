@@ -50,6 +50,7 @@ const ICONS = {
   back10: "M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z",
   fwd30: "M12 5V1l5 5-5 5V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z",
   next: "M6 6l8.5 6L6 18zM16 6h2v12h-2z",
+  cc: "M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1zm7 0h-1.5v-.5h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1z",
   close: "M18.3 5.7 12 12l6.3 6.3-1.4 1.4L10.6 13.4 4.3 19.7 2.9 18.3 9.2 12 2.9 5.7l1.4-1.4 6.3 6.3 6.3-6.3z",
   sound: "M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z",
   muted: "M3 9v6h4l5 5V4L7 9zm13.6 3 2.7-2.7-1.4-1.4-2.7 2.7-2.7-2.7-1.4 1.4 2.7 2.7-2.7 2.7 1.4 1.4 2.7-2.7 2.7 2.7 1.4-1.4z",
@@ -300,7 +301,7 @@ function renderScreens() {
   $("stop-all").hidden = !multi;
   renderLayoutSwitch(screens.length);
   // Rebuild the cards only when something structural changes, so clicks aren't lost mid-poll.
-  const signature = JSON.stringify([tvLayout, screens.map((s) => [s.slot, s.url, s.title, s.playing, s.audio, s.live, (s.queue || []).map((q) => q.url)])]);
+  const signature = JSON.stringify([tvLayout, screens.map((s) => [s.slot, s.url, s.title, s.playing, s.audio, s.live, (s.queue || []).map((q) => q.url), (s.subtitles || []).map((t) => t.label), s.subtitle])]);
   if (signature !== screensSignature) {
     screensSignature = signature;
     $("screens").replaceChildren(...screens.map((s, i) => screenCard(s, i, screens.length, multi)));
@@ -328,6 +329,8 @@ function screenCard(s, index, count, multi) {
   const slot = s.slot;
   const control = (action, value) => () => call("control", { action, slot, value });
   const queue = s.queue || [];
+  // With Next and CC as well, the row has no room for the words "Bring back": show just the icon.
+  const crowded = !s.live && queue.length > 0 && (s.subtitles || []).length > 0;
 
   const seek = el("input", { type: "range", className: "seek", min: 0, step: 1, attrs: { "aria-label": "Position" } });
   seek.addEventListener("input", () => { seeking = slot; renderScreens(); });
@@ -363,12 +366,14 @@ function screenCard(s, index, count, multi) {
       iconButton(s.playing ? "pause" : "play", s.playing ? "Pause" : "Play", control("toggle"), "icon play primary"),
       s.live ? null : iconButton("fwd30", "Forward 30 seconds", control("seekBy", 30)),
       queue.length ? iconButton("next", "Skip to the next video", control("next")) : null,
+      subtitleControl(s, control),
       el("span", { className: "spacer" }),
       el("button", {
-        className: "back",
+        className: crowded ? "back icon" : "back",
         title: "Close this screen and carry on watching in the browser",
+        attrs: crowded ? { "aria-label": "Bring back to the browser" } : {},
         onclick: (ev) => run(ev.currentTarget, async () => { await call("bringBack", { slot }); say("Carrying on in the browser."); }),
-      }, icon("laptop"), "Bring back"),
+      }, icon("laptop"), crowded ? null : "Bring back"),
       iconButton("close", multi ? "Close this screen" : "Stop", control("close"))),
     queueBox);
 }
@@ -398,6 +403,34 @@ function renderLayoutSwitch(count) {
   box.replaceChildren(
     option("split", "Split screen", "Split: screens side by side"),
     option("pip", "Picture in picture", "Corner: one big, the rest small in the corner"));
+}
+
+/**
+ * CC for a screen whose video has subtitles: a switch for one track, a list to pick from for more.
+ */
+function subtitleControl(s, control) {
+  const tracks = s.subtitles || [];
+  if (!tracks.length) return null;
+  const on = (s.subtitle ?? -1) >= 0;
+  if (tracks.length === 1) {
+    const label = on ? `Hide subtitles (${tracks[0].label})` : `Show subtitles (${tracks[0].label})`;
+    return el("button", {
+      className: "icon cc",
+      title: label,
+      attrs: { "aria-pressed": String(on), "aria-label": label },
+      onclick: (ev) => run(ev.currentTarget, control("subtitles", on ? -1 : 0)),
+    }, icon("cc"));
+  }
+  const select = el("select", {
+    className: "cc-select",
+    title: "Subtitles",
+    attrs: { "aria-label": "Subtitles" },
+    onchange: () => run(select, control("subtitles", Number(select.value))),
+  }, el("option", { value: "-1", textContent: "CC off" }),
+  ...tracks.map((t, i) => el("option", { value: String(i), textContent: t.label })));
+  select.value = String(s.subtitle ?? -1);
+  select.classList.toggle("on", on);
+  return select;
 }
 
 // ---------- Actions ----------

@@ -56,6 +56,7 @@ Click the TvStreamer icon. It searches your network and lists the TVs it finds: 
 - **Picture in picture:** the switch next to **On the TV** picks **Split** or **Corner**. In Corner, the video with sound fills the TV and the others play small down the right-hand side. A video sent to a new screen goes into the corner, and choosing a screen's speaker makes it the big one. On the remote, the arrows change which video is big and **Menu** (☰) switches between Split and Corner.
 - **Sound:** only one screen plays sound, outlined in pink. Click the speaker on a screen's card in the popup, or use the TV remote's arrow keys. On the remote, **OK** shows that screen's controls and **Back** closes it.
 - **Queue:** pick a screen and press **Add to queue**. That screen plays the video when its current one ends. A screen's card shows **Up next**; open it to remove videos, or press the skip button to jump ahead. The right-click menu also has **Add video to TV queue** and **Send video to a new TV screen**.
+- **Subtitles:** subtitles on the page go to the TV with the video: `<track>` files, tracks a player builds from script, and subtitle files the page loads. HLS and DASH streams bring their own. If the page was showing subtitles, the TV shows them too. A screen's card gets **CC**: a switch for one track, or a list to pick the language when there are several. On the TV, press **OK** and use the player's subtitle button.
 - **Control:** each screen has a card in the popup that works as a remote: drag the bar to seek, back 10 s, play/pause, forward 30 s, and × to close. **Stop all** closes every screen.
 - **Bring back:** **Bring back** on a screen's card closes that screen and carries on in the browser from the same point. **Alt+Shift+B** does this for the screen with sound.
 - **Wrong video?** If a page has loaded several streams (an advert, say), open **Wrong video?** under the Play button and pick the right one before sending.
@@ -116,9 +117,10 @@ The extension talks to the TV over HTTP on port 8765. Everything except `/info` 
 
 - `mode` is `replace` (default: play on screen `slot`, or the screen with sound), `new` (open another screen, up to 4) or `queue` (play after the current video on screen `slot`).
 - `slot` is the 0-based screen number.
-- Actions: `play`, `pause`, `toggle`, `seek`, `seekBy`, `volume`, `next`, `audio` (give this screen the sound), `close` (one screen), `removeQueued` (`value` is the queue position), `clearQueue`, `stop` (all screens), `pip` (`value` 1 = corner layout, 0 = split, none = switch).
+- Actions: `play`, `pause`, `toggle`, `seek`, `seekBy`, `volume`, `next`, `audio` (give this screen the sound), `close` (one screen), `removeQueued` (`value` is the queue position), `clearQueue`, `stop` (all screens), `subtitles` (`value` is the track number from `subtitles`, -1 = off, none = switch on or off), `pip` (`value` 1 = corner layout, 0 = split, none = switch).
 - `/status` also reports `layout`: `"split"` or `"pip"`.
-- Each entry in `screens` is `{slot, state, playing, position, duration, live, volume, audio, title, url, error?, queue: [{title, url}]}`.
+- Each entry in `screens` is `{slot, state, playing, position, duration, live, volume, audio, title, url, error?, queue: [{title, url}], subtitles?: [{label, language}], subtitle?}`, where `subtitle` is the track showing (-1 for none).
+- `/play` accepts `subtitles: [{url | data, mimeType, language, label, default}]`: a file the TV fetches with the video's session, or WebVTT text in `data`.
 
 ## Contributing
 

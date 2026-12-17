@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Picture in picture: a **Corner** layout next to split screen. The video with sound fills the
   TV and the others play small down the right-hand side. Switch with the popup's new
   Split / Corner switch or the remote's Menu button; the arrows change which video is big.
+- Subtitles. The page's subtitle tracks go to the TV with the video, along with subtitle
+  files it loads, and HLS and DASH subtitles now show too. If the page was showing
+  subtitles, so does the TV. Each screen's card in the popup gets a **CC** switch, or a
+  language list when there are several tracks.
 - The extension finds TvStreamer TVs on your network: pick yours from the list and type the
   PIN, no address needed. If the router gives the TV a new address later, the extension finds
   it again by itself.

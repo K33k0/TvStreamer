@@ -1,7 +1,7 @@
 // TvStreamer background worker: watches network traffic for video streams, and sends them to the TV.
 import {
   classify, cookieDomainsFor, cookieMatchesHost, describe, forwardableHeaders, hostOf,
-  isMediaRequest, looksLikeLicense, pickStream, resolveRedirects, sessionHeaders,
+  isMediaRequest, looksLikeLicense, pickStream, pickSubtitles, resolveRedirects, sessionHeaders, subtitleType,
 } from "./lib/streams.js";
 import { TvClient, pairWithTv } from "./lib/tv.js";
 import { scan, subnetsToSearch } from "./lib/discover.js";
@@ -26,7 +26,7 @@ async function tabState(tabId) {
   if (!tabCache.has(tabId)) {
     const key = `tab:${tabId}`;
     const stored = (await chrome.storage.session.get(key))[key];
-    if (!tabCache.has(tabId)) tabCache.set(tabId, stored || { streams: [], hosts: [], sessions: {}, license: null });
+    if (!tabCache.has(tabId)) tabCache.set(tabId, stored || { streams: [], hosts: [], sessions: {}, license: null, subtitles: [] });
   }
   return tabCache.get(tabId);
 }
@@ -37,7 +37,7 @@ function saveTab(tabId) {
 }
 
 function resetTab(tabId) {
-  tabCache.set(tabId, { streams: [], hosts: [], sessions: {}, license: null });
+  tabCache.set(tabId, { streams: [], hosts: [], sessions: {}, license: null, subtitles: [] });
   chrome.storage.session.remove(`tab:${tabId}`);
 }
 
@@ -64,6 +64,16 @@ async function recordSession(tabId, host, requestHeaders) {
   state.sessions[host] = headers;
   const hosts = Object.keys(state.sessions);
   if (hosts.length > MAX_HOSTS) delete state.sessions[hosts[0]];
+  saveTab(tabId);
+}
+
+/** Remembers a subtitle file the page loaded (most recent last). */
+async function recordSubtitle(tabId, url, mimeType) {
+  const state = await tabState(tabId);
+  state.subtitles ||= [];
+  if (state.subtitles.some((s) => s.url === url)) return;
+  state.subtitles.push({ url, mimeType });
+  if (state.subtitles.length > 10) state.subtitles.shift();
   saveTab(tabId);
 }
 
@@ -106,6 +116,11 @@ chrome.webRequest.onHeadersReceived.addListener(
     if (d.statusCode >= 400) return;
     const contentType = (d.responseHeaders || []).find((h) => h.name.toLowerCase() === "content-type")?.value || "";
     const kind = classify(d.url, contentType, d.type);
+    const subtitle = subtitleType(d.url, contentType);
+    if (subtitle) {
+      recordSubtitle(d.tabId, d.url, subtitle);
+      if (req) recordSession(d.tabId, hostOf(d.url), req.headers);
+    }
     if (kind) {
       recordStream(d.tabId, d.url, kind, forwardableHeaders(req?.headers));
     } else if (isMediaRequest(d.url, contentType)) {
@@ -166,6 +181,17 @@ function pageVideo(action, value) {
   if (action === "play") video.play().catch(() => {});
   if (action === "seek" && Number.isFinite(value)) video.currentTime = value;
   const r = video.getBoundingClientRect();
+  // Subtitle tracks: by address when a <track> element names a file, otherwise the cues the page
+  // loaded into the track (players that add subtitles from script).
+  const trackElements = [...video.querySelectorAll("track")];
+  const tracks = [...(video.textTracks || [])]
+    .filter((t) => t.kind === "subtitles" || t.kind === "captions")
+    .slice(0, 8)
+    .map((t) => {
+      const el = trackElements.find((e) => e.track === t);
+      const cues = action === "subtitles" && !el?.src && t.cues ? [...t.cues].slice(0, 5000).map((c) => ({ start: c.startTime, end: c.endTime, text: c.text || "" })) : [];
+      return { src: el?.src || "", language: t.language || el?.srclang || "", label: t.label || "", showing: t.mode === "showing", cues };
+    });
   return {
     src: video.currentSrc || video.src || "",
     time: video.currentTime,
@@ -175,6 +201,7 @@ function pageVideo(action, value) {
     encrypted: !!video.mediaKeys,
     area: r.width * r.height,
     playing: !video.paused && !video.ended,
+    tracks,
   };
 }
 
@@ -335,6 +362,10 @@ async function sendTab(tab, { streamUrl, mode = "replace", slot } = {}) {
     hostHeaders: state.sessions || {},
     startPosition: video && !video.live ? video.time : 0,
     live: !!video?.live,
+    // Read the tracks again with their cues: too much to copy on every popup poll.
+    subtitles: pickSubtitles(
+      (video && (await controlPageVideo(tab.id, video.frameId, "subtitles"))?.tracks) || video?.tracks,
+      state.subtitles, stream.kind),
   };
   if (video?.encrypted && state.license) {
     cast.drm = { licenseUrl: state.license.url, headers: state.license.headers };

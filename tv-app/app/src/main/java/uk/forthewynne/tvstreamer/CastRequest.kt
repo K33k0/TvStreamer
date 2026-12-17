@@ -18,6 +18,19 @@ data class DrmInfo(
     val headers: Map<String, String>,
 )
 
+/**
+ * A subtitle track sent with a video: a file to fetch ([url], with the video's session) or the
+ * WebVTT text itself ([data]) when the page built the track from script.
+ */
+data class SubtitleTrack(
+    val url: String?,
+    val data: String?,
+    val mimeType: String,
+    val language: String?,
+    val label: String,
+    val default: Boolean,
+)
+
 /** Everything the TV needs to fetch the stream itself, as the browser would. */
 data class CastRequest(
     val url: String,
@@ -33,6 +46,7 @@ data class CastRequest(
     val startPosition: Double,
     val live: Boolean,
     val drm: DrmInfo?,
+    val subtitles: List<SubtitleTrack> = emptyList(),
 ) {
     companion object {
         fun fromJson(json: JSONObject): CastRequest {
@@ -71,7 +85,28 @@ data class CastRequest(
                 startPosition = json.optDouble("startPosition", 0.0).let { if (it.isNaN()) 0.0 else it },
                 live = json.optBoolean("live", false),
                 drm = drm,
+                subtitles = parseSubtitles(json),
             )
+        }
+
+        private val SUBTITLE_TYPES = setOf("text/vtt", "application/x-subrip", "application/ttml+xml")
+
+        private fun parseSubtitles(json: JSONObject): List<SubtitleTrack> {
+            val arr = json.optJSONArray("subtitles") ?: return emptyList()
+            return (0 until minOf(arr.length(), 8)).mapNotNull { i ->
+                val s = arr.optJSONObject(i) ?: return@mapNotNull null
+                val url = s.optString("url").takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                val data = s.optString("data").takeIf { it.isNotEmpty() }
+                if (url == null && data == null) return@mapNotNull null
+                SubtitleTrack(
+                    url = url,
+                    data = if (url == null) data else null,
+                    mimeType = s.optString("mimeType").takeIf { it in SUBTITLE_TYPES } ?: "text/vtt",
+                    language = s.optString("language").ifEmpty { null },
+                    label = s.optString("label").ifEmpty { s.optString("language").ifEmpty { "Subtitles" } },
+                    default = s.optBoolean("default", false),
+                )
+            }
         }
 
         private fun JSONObject?.toStringMap(): Map<String, String> {
