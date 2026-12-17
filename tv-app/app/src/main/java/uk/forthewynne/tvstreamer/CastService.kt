@@ -15,6 +15,7 @@ import android.util.Log
 /** Keeps the receiver listening while the app is in the background. */
 class CastService : Service() {
     private var server: CastServer? = null
+    private var updateChecker: Thread? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -32,10 +33,27 @@ class CastService : Service() {
                 }
             }
         }
+        startUpdateChecks()
         return START_STICKY
     }
 
+    /** Checks for a new release now and then, so the browser extension can say one is waiting. */
+    private fun startUpdateChecks() {
+        if (updateChecker?.isAlive == true) return
+        updateChecker = Thread({
+            try {
+                while (true) {
+                    Updater.check(applicationContext)
+                    Thread.sleep(60 * 60 * 1000L)
+                }
+            } catch (_: InterruptedException) {
+            }
+        }, "update-check").apply { isDaemon = true; start() }
+    }
+
     override fun onDestroy() {
+        updateChecker?.interrupt()
+        updateChecker = null
         server?.stop()
         server = null
         running = false

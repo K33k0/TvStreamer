@@ -36,6 +36,8 @@ Accept the debugging prompt on the TV the first time. Releases from 0.2.0 on are
 
 Open **TvStreamer** on the TV. It shows the TV's address and a 4-digit PIN. After that, the app starts itself when the TV boots, so you don't need to open it again.
 
+**Updates:** the app checks this repository's releases. When a new one is out, its home screen shows **Update to x.y.z** (and the extension popup mentions it). Press it to install the new version over the old one. The first time, the TV asks you to allow TvStreamer to install apps.
+
 ### 2. Install the browser extension
 
 1. Download `TvStreamer-extension-<version>.zip` from the release and unzip it (or use the [`extension/`](extension) folder from this repo).

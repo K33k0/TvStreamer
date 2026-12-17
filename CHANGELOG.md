@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The extension finds TvStreamer TVs on your network: pick yours from the list and type the
   PIN, no address needed. If the router gives the TV a new address later, the extension finds
   it again by itself.
+- The TV app checks GitHub for new releases. When one is out, its home screen shows
+  **Update to x.y.z**: press it to download the release and install it over the current
+  version, keeping your pairing. The extension popup also says when an update is waiting.
+  The first time, Fire OS asks you to allow TvStreamer to install apps.
 
 ## [0.3.0] - 2026-12-17
 

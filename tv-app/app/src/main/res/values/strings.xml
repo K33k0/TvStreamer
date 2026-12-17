@@ -12,4 +12,8 @@
     <string name="status_starting">Starting…</string>
     <string name="status_failed">Couldn\'t start the receiver: %1$s</string>
     <string name="player_error">Couldn\'t play this video (%1$s).\n%2$s\n\nSome sites protect their videos (DRM) or tie them to the browser, so they can\'t be sent to the TV.</string>
+    <string name="update_button">Update to %1$s</string>
+    <string name="update_downloading">Downloading update… %1$d%%</string>
+    <string name="update_failed">Couldn\'t update: %1$s</string>
+    <string name="update_allow">To update, allow TvStreamer to install apps: Settings &gt; My Fire TV &gt; Developer options &gt; Install unknown apps &gt; TvStreamer. Then press Update again.</string>
 </resources>
