@@ -373,8 +373,12 @@ const handlers = {
       tvBase: s.tvBase,
       tvName: s.tvName,
       video,
-      streams: state.streams.map((st) => ({ url: st.url, kind: st.kind, label: describe(st) })).reverse(),
-      picked: video && /^https?:/i.test(video.src) ? video.src : picked?.url || null,
+      // List and pre-select final addresses: links that only redirect are what the TV can't use.
+      streams: state.streams
+        .filter((st) => !state.redirects?.[st.url])
+        .map((st) => ({ url: st.url, kind: st.kind, label: describe(st) }))
+        .reverse(),
+      picked: resolveRedirects(video && /^https?:/i.test(video.src) ? video.src : picked?.url || null, state.redirects) || null,
     };
   },
   pair: ({ address, pin }) => pairWithTv(address, pin),
