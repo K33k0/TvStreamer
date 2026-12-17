@@ -53,6 +53,7 @@ Click the TvStreamer icon. It searches your network and lists the TVs it finds: 
 
 - **Send:** start a video playing, then click the TvStreamer icon and **Play on TV**. You can also press **Alt+Shift+T**, or right-click the page and choose **Send video to TV**.
 - **Split screen:** once something is playing, the popup shows a button for each screen on the TV, each with a small picture of where it sits, plus **New**. Pick one and the main button says where the video will go (**Play on screen 2**, **Play on a new screen**). Up to four videos show at once: one fills the TV, two sit side by side, three or four share a 2×2 grid. While screens share the TV, each plays at lower quality so the TV can keep up.
+- **Picture in picture:** the switch next to **On the TV** picks **Split** or **Corner**. In Corner, the video with sound fills the TV and the others play small down the right-hand side. A video sent to a new screen goes into the corner, and choosing a screen's speaker makes it the big one. On the remote, the arrows change which video is big and **Menu** (☰) switches between Split and Corner.
 - **Sound:** only one screen plays sound, outlined in pink. Click the speaker on a screen's card in the popup, or use the TV remote's arrow keys. On the remote, **OK** shows that screen's controls and **Back** closes it.
 - **Queue:** pick a screen and press **Add to queue**. That screen plays the video when its current one ends. A screen's card shows **Up next**; open it to remove videos, or press the skip button to jump ahead. The right-click menu also has **Add video to TV queue** and **Send video to a new TV screen**.
 - **Control:** each screen has a card in the popup that works as a remote: drag the bar to seek, back 10 s, play/pause, forward 30 s, and × to close. **Stop all** closes every screen.
@@ -115,7 +116,8 @@ The extension talks to the TV over HTTP on port 8765. Everything except `/info` 
 
 - `mode` is `replace` (default: play on screen `slot`, or the screen with sound), `new` (open another screen, up to 4) or `queue` (play after the current video on screen `slot`).
 - `slot` is the 0-based screen number.
-- Actions: `play`, `pause`, `toggle`, `seek`, `seekBy`, `volume`, `next`, `audio` (give this screen the sound), `close` (one screen), `removeQueued` (`value` is the queue position), `clearQueue`, `stop` (all screens).
+- Actions: `play`, `pause`, `toggle`, `seek`, `seekBy`, `volume`, `next`, `audio` (give this screen the sound), `close` (one screen), `removeQueued` (`value` is the queue position), `clearQueue`, `stop` (all screens), `pip` (`value` 1 = corner layout, 0 = split, none = switch).
+- `/status` also reports `layout`: `"split"` or `"pip"`.
 - Each entry in `screens` is `{slot, state, playing, position, duration, live, volume, audio, title, url, error?, queue: [{title, url}]}`.
 
 ## Contributing
