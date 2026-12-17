@@ -3,3 +3,6 @@
 *.cmd text eol=crlf
 *.bat text eol=crlf
 *.sh text eol=lf
+*.jar binary
+*.png binary
+

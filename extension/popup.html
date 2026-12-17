@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>TvStreamer</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon48.png" alt="" width="28" height="28">
+    <div>
+      <h1>TvStreamer</h1>
+      <p class="byline">by For The Wynne</p>
+    </div>
+  </header>
+
+  <!-- Not paired yet -->
+  <section id="pair-view" hidden>
+    <p class="hint">Open TvStreamer on your TV. Enter the address and PIN it shows.</p>
+    <form id="pair-form">
+      <label>TV address
+        <input id="address" placeholder="192.168.1.20:8765" autocomplete="off" required>
+      </label>
+      <label>PIN
+        <input id="pin" inputmode="numeric" maxlength="4" placeholder="0000" autocomplete="off" required>
+      </label>
+      <button type="submit" class="primary">Pair with TV</button>
+    </form>
+  </section>
+
+  <!-- Paired -->
+  <section id="main-view" hidden>
+    <div class="tv-row">
+      <span class="dot" id="tv-dot"></span>
+      <span id="tv-label">TV</span>
+      <button class="link" id="forget">Change TV</button>
+    </div>
+
+    <div id="remote" hidden>
+      <p class="now">On TV: <strong id="tv-title"></strong></p>
+      <div class="progress"><div id="tv-progress"></div></div>
+      <p class="time" id="tv-time"></p>
+      <div class="buttons">
+        <button data-action="seekBy" data-value="-10" title="Back 10 seconds">−10s</button>
+        <button data-action="toggle" id="toggle" title="Play or pause">Pause</button>
+        <button data-action="seekBy" data-value="30" title="Forward 30 seconds">+30s</button>
+      </div>
+      <div class="buttons">
+        <button class="primary" id="bring-back" title="Alt+Shift+B">Bring back to laptop</button>
+        <button data-action="stop">Stop</button>
+      </div>
+    </div>
+
+    <div id="sender">
+      <p class="hint" id="video-hint"></p>
+      <label id="stream-label" hidden>Stream
+        <select id="stream"></select>
+      </label>
+      <button class="primary" id="send" title="Alt+Shift+T">Send to TV</button>
+    </div>
+  </section>
+
+  <p id="message" role="status"></p>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

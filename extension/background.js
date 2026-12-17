@@ -1,0 +1,346 @@
+// TvStreamer background worker: watches network traffic for video streams, and sends them to the TV.
+import {
+  classify, cookieDomainsFor, cookieMatchesHost, describe, forwardableHeaders, hostOf,
+  isMediaRequest, looksLikeLicense, pickStream,
+} from "./lib/streams.js";
+import { TvClient, normaliseAddress } from "./lib/tv.js";
+
+const MAX_STREAMS = 40;
+const MAX_HOSTS = 20;
+const MIME = { hls: "application/x-mpegURL", dash: "application/dash+xml" };
+
+// ---------- Per-tab stream detection ----------
+
+const tabCache = new Map(); // tabId -> { streams, hosts, license }
+const pendingRequests = new Map(); // requestId -> { headers, method }
+
+async function tabState(tabId) {
+  if (!tabCache.has(tabId)) {
+    const key = `tab:${tabId}`;
+    const stored = (await chrome.storage.session.get(key))[key];
+    if (!tabCache.has(tabId)) tabCache.set(tabId, stored || { streams: [], hosts: [], license: null });
+  }
+  return tabCache.get(tabId);
+}
+
+function saveTab(tabId) {
+  const state = tabCache.get(tabId);
+  if (state) chrome.storage.session.set({ [`tab:${tabId}`]: state });
+}
+
+function resetTab(tabId) {
+  tabCache.set(tabId, { streams: [], hosts: [], license: null });
+  chrome.storage.session.remove(`tab:${tabId}`);
+}
+
+async function recordStream(tabId, url, kind, headers) {
+  const state = await tabState(tabId);
+  const existing = state.streams.find((s) => s.url === url);
+  if (existing) {
+    existing.headers = headers; // keep the freshest auth headers
+  } else {
+    state.streams.push({ url, kind, headers, time: Date.now() });
+    if (state.streams.length > MAX_STREAMS) state.streams.shift();
+  }
+  addHost(state, hostOf(url));
+  saveTab(tabId);
+}
+
+function addHost(state, host) {
+  if (!host || state.hosts.includes(host)) return false;
+  state.hosts.push(host);
+  if (state.hosts.length > MAX_HOSTS) state.hosts.shift();
+  return true;
+}
+
+const filter = { urls: ["<all_urls>"], types: ["xmlhttprequest", "media", "other"] };
+
+chrome.webRequest.onBeforeSendHeaders.addListener(
+  (d) => {
+    if (d.tabId < 0) return;
+    pendingRequests.set(d.requestId, { headers: d.requestHeaders || [], method: d.method });
+    if (pendingRequests.size > 1000) pendingRequests.delete(pendingRequests.keys().next().value);
+    if (looksLikeLicense(d.url, d.method)) {
+      tabState(d.tabId).then((state) => {
+        state.license = { url: d.url, headers: forwardableHeaders(d.requestHeaders) };
+        saveTab(d.tabId);
+      });
+    }
+  },
+  filter,
+  ["requestHeaders", "extraHeaders"],
+);
+
+chrome.webRequest.onHeadersReceived.addListener(
+  (d) => {
+    if (d.tabId < 0) return;
+    if (d.statusCode >= 300 && d.statusCode < 400) return; // wait for the redirect target
+    const req = pendingRequests.get(d.requestId);
+    pendingRequests.delete(d.requestId);
+    if (d.statusCode >= 400) return;
+    const contentType = (d.responseHeaders || []).find((h) => h.name.toLowerCase() === "content-type")?.value || "";
+    const kind = classify(d.url, contentType, d.type);
+    if (kind) {
+      recordStream(d.tabId, d.url, kind, forwardableHeaders(req?.headers));
+    } else if (isMediaRequest(d.url, contentType)) {
+      tabState(d.tabId).then((state) => { if (addHost(state, hostOf(d.url))) saveTab(d.tabId); });
+    }
+  },
+  filter,
+  ["responseHeaders"],
+);
+
+chrome.webRequest.onErrorOccurred.addListener((d) => pendingRequests.delete(d.requestId), filter);
+
+// A new page in the tab: forget the old page's streams.
+chrome.webRequest.onBeforeRequest.addListener(
+  (d) => { if (d.tabId >= 0) resetTab(d.tabId); },
+  { urls: ["<all_urls>"], types: ["main_frame"] },
+);
+chrome.tabs.onRemoved.addListener((tabId) => {
+  tabCache.delete(tabId);
+  chrome.storage.session.remove(`tab:${tabId}`);
+});
+
+// ---------- The video element on the page ----------
+
+// Runs inside the page (every frame). Finds the main <video>, including ones inside open shadow roots.
+function pageVideo(action, value) {
+  const videos = [];
+  const walk = (root) => {
+    root.querySelectorAll("video").forEach((v) => videos.push(v));
+    root.querySelectorAll("*").forEach((el) => { if (el.shadowRoot) walk(el.shadowRoot); });
+  };
+  walk(document);
+  const score = (v) => {
+    const r = v.getBoundingClientRect();
+    const playing = !v.paused && !v.ended && v.readyState > 2;
+    return (playing ? 1e9 : 0) + (v.currentSrc ? 1e8 : 0) + r.width * r.height;
+  };
+  const video = videos.sort((a, b) => score(b) - score(a))[0];
+  if (!video) return null;
+  if (action === "pause") video.pause();
+  if (action === "play") video.play().catch(() => {});
+  if (action === "seek" && Number.isFinite(value)) video.currentTime = value;
+  const r = video.getBoundingClientRect();
+  return {
+    src: video.currentSrc || video.src || "",
+    time: video.currentTime,
+    duration: Number.isFinite(video.duration) ? video.duration : null,
+    live: video.duration === Infinity,
+    paused: video.paused,
+    encrypted: !!video.mediaKeys,
+    area: r.width * r.height,
+    playing: !video.paused && !video.ended,
+  };
+}
+
+/** Finds the best video across all frames of a tab. */
+async function probeTab(tabId) {
+  let results = [];
+  try {
+    results = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: pageVideo, args: [null, null] });
+  } catch {
+    return null; // e.g. chrome:// pages
+  }
+  const found = results.filter((r) => r.result).map((r) => ({ ...r.result, frameId: r.frameId }));
+  found.sort((a, b) => (b.playing - a.playing) || (b.area - a.area));
+  return found[0] || null;
+}
+
+async function controlPageVideo(tabId, frameId, action, value) {
+  try {
+    const [r] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, func: pageVideo, args: [action, value ?? null] });
+    return r?.result || null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------- Settings and the TV ----------
+
+async function settings() {
+  return (await chrome.storage.local.get({ tvBase: "", token: "", tvName: "" }));
+}
+
+async function tvClient() {
+  const s = await settings();
+  if (!s.tvBase || !s.token) throw new Error("Pair with your TV first: open the TvStreamer popup.");
+  return new TvClient(s.tvBase, s.token);
+}
+
+async function pair(address, pin) {
+  const base = normaliseAddress(address);
+  const client = new TvClient(base);
+  const info = await client.info();
+  if (info.app !== "TvStreamer") throw new Error("That address isn't a TvStreamer TV.");
+  const { token } = await client.pair(String(pin || "").trim());
+  await chrome.storage.local.set({ tvBase: base, token, tvName: info.name || "TV" });
+  return { tvBase: base, tvName: info.name };
+}
+
+async function collectCookies(hosts) {
+  const byKey = new Map();
+  for (const host of new Set(hosts.filter(Boolean))) {
+    for (const domain of cookieDomainsFor(host)) {
+      for (const c of await chrome.cookies.getAll({ domain })) {
+        if (!cookieMatchesHost(host, c)) continue;
+        byKey.set(`${c.name}|${c.domain}|${c.path}`, {
+          name: c.name, value: c.value, domain: c.domain, path: c.path, hostOnly: c.hostOnly, secure: c.secure,
+        });
+      }
+    }
+  }
+  return [...byKey.values()];
+}
+
+/** Sends the tab's video to the TV. `streamUrl` overrides the automatic choice. */
+async function sendTab(tab, streamUrl) {
+  const tv = await tvClient();
+  const video = await probeTab(tab.id);
+  const state = await tabState(tab.id);
+
+  let stream;
+  if (streamUrl) {
+    stream = state.streams.find((s) => s.url === streamUrl) || { url: streamUrl, kind: classify(streamUrl) || "file", headers: {} };
+  } else if (video && /^https?:/i.test(video.src)) {
+    // A plain <video src="..."> - play that exact file.
+    stream = state.streams.find((s) => s.url === video.src) || { url: video.src, kind: classify(video.src) || "file", headers: {} };
+  } else {
+    stream = pickStream(state.streams);
+  }
+  if (!stream) {
+    throw new Error("No video stream found on this page yet. Start the video playing for a few seconds, then try again.");
+  }
+
+  const headers = { ...stream.headers };
+  if (!Object.keys(headers).some((h) => h.toLowerCase() === "referer") && tab.url) headers.Referer = tab.url;
+
+  const cast = {
+    url: stream.url,
+    mimeType: MIME[stream.kind],
+    title: tab.title || "Video",
+    pageUrl: tab.url,
+    userAgent: navigator.userAgent,
+    headers,
+    cookies: await collectCookies([hostOf(stream.url), ...state.hosts]),
+    startPosition: video && !video.live ? video.time : 0,
+    live: !!video?.live,
+  };
+  if (video?.encrypted && state.license) {
+    cast.drm = { licenseUrl: state.license.url, headers: state.license.headers };
+  }
+
+  await tv.play(cast);
+  if (video) await controlPageVideo(tab.id, video.frameId, "pause");
+  await chrome.storage.session.set({
+    cast: { tabId: tab.id, frameId: video?.frameId ?? 0, title: cast.title, url: stream.url, live: cast.live },
+  });
+  setBadge("TV", "#4338CA", `Playing on TV: ${cast.title}`);
+  return { url: stream.url };
+}
+
+/** Stops the TV and carries on in the browser from the same point. */
+async function bringBack() {
+  const { cast } = await chrome.storage.session.get("cast");
+  const tv = await tvClient();
+  const status = await tv.control("stop");
+  await chrome.storage.session.remove("cast");
+  setBadge("", null, "Send video to TV");
+  if (!cast) return status;
+  try {
+    const tab = await chrome.tabs.get(cast.tabId);
+    if (!cast.live && typeof status.position === "number") {
+      await controlPageVideo(tab.id, cast.frameId, "seek", status.position);
+    }
+    await controlPageVideo(tab.id, cast.frameId, "play");
+    await chrome.tabs.update(tab.id, { active: true });
+    await chrome.windows.update(tab.windowId, { focused: true });
+  } catch {
+    // The tab was closed; nothing to resume.
+  }
+  return status;
+}
+
+function setBadge(text, colour, title) {
+  chrome.action.setBadgeText({ text });
+  if (colour) chrome.action.setBadgeBackgroundColor({ color: colour });
+  chrome.action.setTitle({ title });
+}
+
+async function reportError(e) {
+  setBadge("!", "#FF2D87", `TvStreamer: ${e.message}`);
+}
+
+// ---------- Messages from the popup ----------
+
+const handlers = {
+  async getState({ tabId }) {
+    const s = await settings();
+    const state = await tabState(tabId);
+    const picked = pickStream(state.streams);
+    const video = await probeTab(tabId);
+    const { cast } = await chrome.storage.session.get("cast");
+    return {
+      paired: !!(s.tvBase && s.token),
+      tvBase: s.tvBase,
+      tvName: s.tvName,
+      video,
+      streams: state.streams.map((st) => ({ url: st.url, kind: st.kind, label: describe(st) })).reverse(),
+      picked: video && /^https?:/i.test(video.src) ? video.src : picked?.url || null,
+      cast: cast || null,
+    };
+  },
+  pair: ({ address, pin }) => pair(address, pin),
+  async forget() {
+    await chrome.storage.local.remove(["tvBase", "token", "tvName"]);
+    return {};
+  },
+  async send({ tabId, streamUrl }) {
+    return sendTab(await chrome.tabs.get(tabId), streamUrl);
+  },
+  async status() {
+    return (await tvClient()).status();
+  },
+  async control({ action, value }) {
+    const result = await (await tvClient()).control(action, value);
+    if (action === "stop") {
+      await chrome.storage.session.remove("cast");
+      setBadge("", null, "Send video to TV");
+    }
+    return result;
+  },
+  bringBack: () => bringBack(),
+};
+
+chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+  const handler = handlers[msg?.type];
+  if (!handler) return false;
+  handler(msg)
+    .then((result) => reply({ ok: true, result }))
+    .catch((e) => reply({ ok: false, error: e.message, status: e.status }));
+  return true; // reply asynchronously
+});
+
+// ---------- Keyboard shortcuts and right-click menu ----------
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.create({ id: "send-to-tv", title: "Send video to TV", contexts: ["video", "page"] });
+});
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === "send-to-tv" && tab) sendTab(tab).catch(reportError);
+});
+
+chrome.commands.onCommand.addListener(async (command, tab) => {
+  try {
+    if (command === "send-to-tv") {
+      const target = tab || (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+      if (target) await sendTab(target);
+    } else if (command === "bring-back") {
+      await bringBack();
+    }
+  } catch (e) {
+    reportError(e);
+  }
+});

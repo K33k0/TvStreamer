@@ -1,0 +1,79 @@
+package uk.forthewynne.tvstreamer
+
+import org.json.JSONObject
+
+/** One cookie copied from the browser, scoped the way the browser scoped it. */
+data class BrowserCookie(
+    val name: String,
+    val value: String,
+    val domain: String,
+    val path: String,
+    val hostOnly: Boolean,
+    val secure: Boolean,
+)
+
+/** Optional Widevine licence details, for sites whose licence server accepts a plain request. */
+data class DrmInfo(
+    val licenseUrl: String,
+    val headers: Map<String, String>,
+)
+
+/** Everything the TV needs to fetch the stream itself, as the browser would. */
+data class CastRequest(
+    val url: String,
+    val mimeType: String?,
+    val title: String,
+    val pageUrl: String?,
+    val userAgent: String?,
+    val headers: Map<String, String>,
+    val cookies: List<BrowserCookie>,
+    /** Where to start, in seconds; ignored for live streams. */
+    val startPosition: Double,
+    val live: Boolean,
+    val drm: DrmInfo?,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): CastRequest {
+            val url = json.getString("url")
+            require(url.startsWith("http://") || url.startsWith("https://")) {
+                "Only http(s) stream URLs can be played on the TV"
+            }
+            val cookies = mutableListOf<BrowserCookie>()
+            json.optJSONArray("cookies")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val c = arr.getJSONObject(i)
+                    cookies += BrowserCookie(
+                        name = c.getString("name"),
+                        value = c.getString("value"),
+                        domain = c.optString("domain"),
+                        path = c.optString("path", "/").ifEmpty { "/" },
+                        hostOnly = c.optBoolean("hostOnly", false),
+                        secure = c.optBoolean("secure", false),
+                    )
+                }
+            }
+            val drm = json.optJSONObject("drm")?.let {
+                DrmInfo(it.getString("licenseUrl"), it.optJSONObject("headers").toStringMap())
+            }
+            return CastRequest(
+                url = url,
+                mimeType = json.optString("mimeType").ifEmpty { null },
+                title = json.optString("title").ifEmpty { "Video" },
+                pageUrl = json.optString("pageUrl").ifEmpty { null },
+                userAgent = json.optString("userAgent").ifEmpty { null },
+                headers = json.optJSONObject("headers").toStringMap(),
+                cookies = cookies,
+                startPosition = json.optDouble("startPosition", 0.0).let { if (it.isNaN()) 0.0 else it },
+                live = json.optBoolean("live", false),
+                drm = drm,
+            )
+        }
+
+        private fun JSONObject?.toStringMap(): Map<String, String> {
+            if (this == null) return emptyMap()
+            val out = LinkedHashMap<String, String>()
+            keys().forEach { k -> out[k] = optString(k) }
+            return out
+        }
+    }
+}

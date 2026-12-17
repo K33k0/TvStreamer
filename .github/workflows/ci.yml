@@ -14,10 +14,24 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # Replace these placeholders with the project's real steps.
-      - name: Install
-        run: echo "TODO - install dependencies"
-      - name: Lint
-        run: echo "TODO - lint"
-      - name: Test
-        run: echo "TODO - test"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Extension - syntax check
+        working-directory: extension
+        run: npm run check
+
+      - name: Extension - test
+        working-directory: extension
+        run: npm test
+
+      - name: TV app - build and test
+        working-directory: tv-app
+        run: ./gradlew assembleDebug testDebugUnitTest --console=plain

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TvStreamer</string>
+    <string name="byline">by For The Wynne</string>
+    <string name="notification_text">Ready to receive videos from your browser</string>
+    <string name="address_label">TV address</string>
+    <string name="pin_label">Pairing PIN</string>
+    <string name="instructions">In Chrome, open the TvStreamer extension, enter this address and PIN, then press Send to TV on any video.</string>
+    <string name="reset_pairing">Forget paired browsers</string>
+    <string name="no_network">Not connected to a network</string>
+    <string name="status_ready">Ready. Videos you send will open here.</string>
+    <string name="status_starting">Starting…</string>
+    <string name="status_failed">Couldn\'t start the receiver: %1$s</string>
+    <string name="player_error">Couldn\'t play this video (%1$s).\n%2$s\n\nSome sites protect their videos (DRM) or tie them to the browser, so they can\'t be sent to the TV.</string>
+</resources>
