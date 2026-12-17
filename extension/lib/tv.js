@@ -12,6 +12,17 @@ export function normaliseAddress(input) {
   return `${u.protocol}//${u.host}`;
 }
 
+/** Checks the address is a TvStreamer TV, swaps the PIN for a token, and saves both. */
+export async function pairWithTv(address, pin) {
+  const base = normaliseAddress(address);
+  const client = new TvClient(base);
+  const info = await client.info();
+  if (info.app !== "TvStreamer") throw new Error("That address isn't a TvStreamer TV.");
+  const { token } = await client.pair(String(pin || "").trim());
+  await chrome.storage.local.set({ tvBase: base, token, tvName: info.name || "TV" });
+  return { tvBase: base, tvName: info.name };
+}
+
 export class TvClient {
   constructor(base, token) {
     this.base = base;

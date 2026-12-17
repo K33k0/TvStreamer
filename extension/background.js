@@ -3,7 +3,14 @@ import {
   classify, cookieDomainsFor, cookieMatchesHost, describe, forwardableHeaders, hostOf,
   isMediaRequest, looksLikeLicense, pickStream,
 } from "./lib/streams.js";
-import { TvClient, normaliseAddress } from "./lib/tv.js";
+import { TvClient, pairWithTv } from "./lib/tv.js";
+
+const PROBE_TIMEOUT_MS = 2000;
+
+/** Resolves to `fallback` if the promise takes too long (a stuck frame can stall executeScript forever). */
+function withTimeout(promise, ms, fallback) {
+  return Promise.race([promise, new Promise((r) => setTimeout(() => r(fallback), ms))]);
+}
 
 const MAX_STREAMS = 40;
 const MAX_HOSTS = 20;
@@ -139,7 +146,17 @@ function pageVideo(action, value) {
 async function probeTab(tabId) {
   let results = [];
   try {
-    results = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: pageVideo, args: [null, null] });
+    results = await withTimeout(
+      chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: pageVideo, args: [null, null] }),
+      PROBE_TIMEOUT_MS, [],
+    );
+    if (!results.length) {
+      // Some frame didn't answer in time; at least check the top frame.
+      results = await withTimeout(
+        chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: pageVideo, args: [null, null] }),
+        PROBE_TIMEOUT_MS, [],
+      );
+    }
   } catch {
     return null; // e.g. chrome:// pages
   }
@@ -150,7 +167,10 @@ async function probeTab(tabId) {
 
 async function controlPageVideo(tabId, frameId, action, value) {
   try {
-    const [r] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, func: pageVideo, args: [action, value ?? null] });
+    const [r] = await withTimeout(
+      chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, func: pageVideo, args: [action, value ?? null] }),
+      PROBE_TIMEOUT_MS, [],
+    );
     return r?.result || null;
   } catch {
     return null;
@@ -167,16 +187,6 @@ async function tvClient() {
   const s = await settings();
   if (!s.tvBase || !s.token) throw new Error("Pair with your TV first: open the TvStreamer popup.");
   return new TvClient(s.tvBase, s.token);
-}
-
-async function pair(address, pin) {
-  const base = normaliseAddress(address);
-  const client = new TvClient(base);
-  const info = await client.info();
-  if (info.app !== "TvStreamer") throw new Error("That address isn't a TvStreamer TV.");
-  const { token } = await client.pair(String(pin || "").trim());
-  await chrome.storage.local.set({ tvBase: base, token, tvName: info.name || "TV" });
-  return { tvBase: base, tvName: info.name };
 }
 
 async function collectCookies(hosts) {
@@ -291,7 +301,7 @@ const handlers = {
       cast: cast || null,
     };
   },
-  pair: ({ address, pin }) => pair(address, pin),
+  pair: ({ address, pin }) => pairWithTv(address, pin),
   async forget() {
     await chrome.storage.local.remove(["tvBase", "token", "tvName"]);
     return {};

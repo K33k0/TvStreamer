@@ -1,9 +1,13 @@
+import { pairWithTv } from "./lib/tv.js";
+
 const $ = (id) => document.getElementById(id);
 let tab;
 let pollTimer;
 
-async function call(type, data = {}) {
-  const res = await chrome.runtime.sendMessage({ type, ...data });
+async function call(type, data = {}, timeoutMs = 15000) {
+  const timeout = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error("The extension didn't respond. Try reloading it on the extensions page.")), timeoutMs));
+  const res = await Promise.race([chrome.runtime.sendMessage({ type, ...data }), timeout]);
   if (!res?.ok) {
     const err = new Error(res?.error || "Something went wrong");
     err.status = res?.status;
@@ -25,15 +29,30 @@ function fmt(seconds) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
 
-async function render() {
-  const state = await call("getState", { tabId: tab.id });
-  $("pair-view").hidden = state.paired;
-  $("main-view").hidden = !state.paired;
-  if (!state.paired) {
+/** Shows the pairing form or the main view straight from storage, without waiting on the page. */
+async function showView() {
+  const s = await chrome.storage.local.get({ tvBase: "", token: "", tvName: "" });
+  const paired = !!(s.tvBase && s.token);
+  $("pair-view").hidden = paired;
+  $("main-view").hidden = !paired;
+  if (!paired) {
     $("address").focus();
+    return false;
+  }
+  $("tv-label").textContent = `${s.tvName || "TV"} · ${s.tvBase.replace(/^https?:\/\//, "")}`;
+  return true;
+}
+
+async function render() {
+  if (!(await showView())) return;
+  startPolling();
+  if (!tab) {
+    $("video-hint").textContent = "No tab to send from.";
+    $("send").disabled = true;
     return;
   }
-  $("tv-label").textContent = `${state.tvName || "TV"} · ${state.tvBase.replace(/^https?:\/\//, "")}`;
+  $("video-hint").textContent = "Looking for a video…";
+  const state = await call("getState", { tabId: tab.id });
 
   // What can be sent from this tab.
   const select = $("stream");
@@ -51,8 +70,6 @@ async function render() {
     $("video-hint").textContent += " This video uses DRM, so the TV may not be allowed to play it.";
   }
   $("send").disabled = !state.picked && !state.streams.length;
-
-  startPolling();
 }
 
 function startPolling() {
@@ -97,7 +114,7 @@ $("pair-form").addEventListener("submit", (ev) => {
   ev.preventDefault();
   const btn = ev.submitter || $("pair-form").querySelector("button");
   run(btn, async () => {
-    const r = await call("pair", { address: $("address").value, pin: $("pin").value });
+    const r = await pairWithTv($("address").value, $("pin").value);
     say(`Paired with ${r.tvName || "TV"}.`);
     await render();
   }, "Pairing…");
