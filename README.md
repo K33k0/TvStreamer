@@ -97,7 +97,7 @@ cd tv-app; .\gradlew.bat installDebug
 cd extension; npm test; npm run check
 ```
 
-After changing the extension, click the reload icon on its card in the extensions page. To redraw the icons from the brand monogram, run `./extension/scripts/make-icons.ps1`.
+After changing the extension, click the reload icon on its card in the extensions page. To redraw the icons and TV banner after editing `art/icon.svg` or `art/banner.svg`, run `node scripts/render-art.mjs` (needs Brave, Chrome or Edge).
 
 ### TV API
 

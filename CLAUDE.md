@@ -58,5 +58,10 @@ and passes it, with the cookies and headers the site needs, to an app on the TV.
   - `lib/streams.js`: pure stream detection and selection logic (unit-tested).
   - `lib/tv.js`: TV API client.
   - `popup.*`: pairing, Send to TV (target screen, play now or queue) and a remote card per screen.
-- Android vector drawables can't use gradients below API 24, so the icon and banner use a
-  solid two-colour bar.
+- App art lives in `art/icon.svg` and `art/banner.svg`. `node scripts/render-art.mjs` renders
+  them (via headless Brave/Chrome) into the extension icons and the TV app's launcher PNGs
+  and 16:9 banner. Commit the PNGs.
+- Fire OS 7 ignores `android:banner` for sideloaded apps and shows the square icon with grey
+  bars; full tiles there come from Amazon Appstore artwork. The banner is still used on
+  Android TV / Google TV. Fire TV also caches tile art per launch component, even across an
+  uninstall, so after changing the icon rename the launcher `activity-alias` in the manifest.
