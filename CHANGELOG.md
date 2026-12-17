@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Picture in picture: a **Corner** layout next to split screen. The video with sound fills the
+  TV and the others play small down the right-hand side. Switch with the popup's new
+  Split / Corner switch or the remote's Menu button; the arrows change which video is big.
 - The extension finds TvStreamer TVs on your network: pick yours from the list and type the
   PIN, no address needed. If the router gives the TV a new address later, the extension finds
   it again by itself.

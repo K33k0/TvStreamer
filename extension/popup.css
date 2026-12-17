@@ -176,3 +176,11 @@ kbd { font: 10.5px "JetBrains Mono", Consolas, monospace; padding: 0 3px; border
 .support { margin: 14px 0 0; text-align: center; font-size: 11.5px; color: var(--muted-light); }
 .support a { color: var(--indigo-light); text-decoration: none; }
 .support a:hover, .support a:focus-visible { text-decoration: underline; }
+.layout rect.inset { fill: var(--surface); opacity: 1; }
+.layout rect.inset.me { fill: var(--indigo-light); }
+.layout-switch { display: flex; gap: 2px; margin-left: auto; margin-right: 6px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; }
+.layout-switch button { padding: 3px 5px; border: 0; border-radius: 5px; background: none; color: var(--muted-light); line-height: 0; }
+.layout-switch button[aria-checked="true"] { background: var(--surface-2); color: var(--indigo-light); }
+.layout-switch button:hover { color: var(--ink-light); }
+.layout-switch .layout { width: 22px; height: 14px; }
+

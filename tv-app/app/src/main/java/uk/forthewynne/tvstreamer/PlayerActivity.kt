@@ -11,8 +11,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Full-screen player with up to four screens: one fills the TV, two sit side by side,
- * three or four share a 2x2 grid. Only one screen plays sound; the remote's arrows move it.
+ * Full-screen player with up to four screens. In the split layout one fills the TV, two sit side
+ * by side and three or four share a 2x2 grid. In the corner (picture-in-picture) layout the screen
+ * with sound fills the TV and the others are small insets down the right-hand side. Only one
+ * screen plays sound; the remote's arrows move it, and the Menu button switches layout.
  */
 @UnstableApi
 class PlayerActivity : AppCompatActivity(), PlayerHost {
@@ -55,8 +57,10 @@ class PlayerActivity : AppCompatActivity(), PlayerHost {
             PlayMode.REPLACE -> targetOrNew(slot).also { screens[it].play(request) }
             PlayMode.QUEUE -> targetOrNew(slot).also { screens[it].enqueue(request) }
         }
-        // A video sent to a screen takes the sound, unless it was only queued.
-        if (mode != PlayMode.QUEUE) setAudio(index)
+        // A video sent to a screen takes the sound, unless it was only queued, or it went to a
+        // new corner inset (taking the sound would make it the big one).
+        val newInset = mode == PlayMode.NEW && layout == Layout.PIP && screens.size > 1
+        if (mode != PlayMode.QUEUE && !newInset) setAudio(index) else layoutScreens()
         return index
     }
 
@@ -76,6 +80,8 @@ class PlayerActivity : AppCompatActivity(), PlayerHost {
             "next" -> require(screen.next()) { "Nothing is queued on screen ${index + 1}" }
             "audio" -> setAudio(index)
             "close" -> closeScreen(index)
+            // value 1 = corner (picture in picture), 0 = split; no value switches.
+            "pip" -> setLayout(if (value == null) layout != Layout.PIP else value != 0.0)
             "removeQueued" -> {
                 val i = value?.toInt() ?: throw IllegalArgumentException("Say which queued video to remove")
                 require(i in screen.queue.indices) { "No queued video ${i + 1}" }
@@ -92,6 +98,7 @@ class PlayerActivity : AppCompatActivity(), PlayerHost {
         // Top-level fields describe the screen with sound, for simple clients.
         val main = screens.getOrNull(audioIndex)?.status(audioIndex) ?: JSONObject().put("state", "idle")
         return main.put("screens", list).put("audioSlot", audioIndex).put("maxScreens", PlaybackBridge.MAX_SCREENS)
+            .put("layout", if (layout == Layout.PIP) "pip" else "split")
     }
 
     // ---------- Screens ----------
@@ -124,11 +131,19 @@ class PlayerActivity : AppCompatActivity(), PlayerHost {
     private fun setAudio(index: Int) {
         if (index !in screens.indices) return
         audioIndex = index
-        val multi = screens.size > 1
-        screens.forEachIndexed { i, s -> s.setRole(audible = i == index, multi = multi) }
+        // In the corner layout the screen with sound is the big one, so moving it moves screens.
+        layoutScreens()
     }
 
-    /** Sizes the screens: 1 full, 2 side by side (16:9, centred), 3-4 in a 2x2 grid. */
+    private fun setLayout(pip: Boolean) {
+        layout = if (pip) Layout.PIP else Layout.SPLIT
+        layoutScreens()
+    }
+
+    /**
+     * Sizes the screens. Split: 1 full, 2 side by side (16:9, centred), 3-4 in a 2x2 grid.
+     * Corner: the screen with sound full, the rest as insets stacked up the right-hand side.
+     */
     private fun layoutScreens() {
         val w = container.width
         val h = container.height
@@ -137,7 +152,12 @@ class PlayerActivity : AppCompatActivity(), PlayerHost {
             return
         }
         val n = screens.size
-        screens.forEachIndexed { i, s ->
+        audioIndex = audioIndex.coerceIn(0, maxOf(0, n - 1))
+        val pip = layout == Layout.PIP && n > 1
+        restack(pip)
+        if (pip) {
+            layoutCorner(w, h)
+        } else screens.forEachIndexed { i, s ->
             val lp = FrameLayout.LayoutParams(0, 0)
             when (n) {
                 1 -> { lp.width = w; lp.height = h }
@@ -158,7 +178,48 @@ class PlayerActivity : AppCompatActivity(), PlayerHost {
                 else -> s.setMaxVideoSize(960, 540)
             }
         }
-        setAudio(audioIndex.coerceIn(0, maxOf(0, n - 1)))
+        screens.forEachIndexed { i, s ->
+            // The big screen in the corner layout needs no label or outline: it's obvious.
+            s.setRole(audible = i == audioIndex, multi = n > 1 && !(pip && i == audioIndex))
+        }
+    }
+
+    private fun layoutCorner(w: Int, h: Int) {
+        val insetW = (w * 0.26).toInt()
+        val insetH = insetW * 9 / 16
+        val margin = (w * 0.025).toInt()
+        var k = 0
+        screens.forEachIndexed { i, s ->
+            val lp = FrameLayout.LayoutParams(0, 0)
+            if (i == audioIndex) {
+                lp.width = w; lp.height = h
+                s.setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+            } else {
+                lp.width = insetW; lp.height = insetH
+                lp.leftMargin = w - margin - insetW
+                lp.topMargin = h - margin - insetH - k * (insetH + margin / 2)
+                k++
+                s.setMaxVideoSize(640, 360)
+            }
+            s.root.layoutParams = lp
+        }
+    }
+
+    /**
+     * Raises the insets' video layers above the big screen's. A raised layer only takes effect
+     * once its view is attached again, so changed screens are re-added (on top). The big screen
+     * must be the first child, so its label and controls draw beneath the insets; if it isn't,
+     * every screen is re-added in order.
+     */
+    private fun restack(pip: Boolean) {
+        val changed = screens.indices.filter { screens[it].setOnTop(pip && it != audioIndex) }
+        val main = screens.getOrNull(audioIndex)?.root
+        if (pip && (container.getChildAt(0) !== main || audioIndex in changed)) {
+            container.removeAllViews()
+            (listOf(audioIndex) + screens.indices.filter { it != audioIndex }).forEach { container.addView(screens[it].root) }
+        } else {
+            changed.forEach { container.removeView(screens[it].root); container.addView(screens[it].root) }
+        }
     }
 
     // ---------- Remote control ----------
@@ -167,6 +228,10 @@ class PlayerActivity : AppCompatActivity(), PlayerHost {
         val focused = screens.getOrNull(audioIndex) ?: return super.dispatchKeyEvent(event)
         val controlsShowing = focused.playerView.isControllerFullyVisible
         if (screens.size > 1 && !controlsShowing) {
+            if (event.keyCode == KeyEvent.KEYCODE_MENU) {
+                if (event.action == KeyEvent.ACTION_UP) setLayout(layout != Layout.PIP)
+                return true
+            }
             val move = when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> -1
                 KeyEvent.KEYCODE_DPAD_RIGHT -> 1
@@ -176,8 +241,14 @@ class PlayerActivity : AppCompatActivity(), PlayerHost {
             }
             if (move != 0) {
                 if (event.action == KeyEvent.ACTION_DOWN) {
-                    val target = audioIndex + move
-                    if (target in screens.indices) setAudio(target)
+                    if (layout == Layout.PIP) {
+                        // Corner layout: any arrow cycles which video is big.
+                        val step = if (move < 0) -1 else 1
+                        setAudio((audioIndex + step + screens.size) % screens.size)
+                    } else {
+                        val target = audioIndex + move
+                        if (target in screens.indices) setAudio(target)
+                    }
                 }
                 return true
             }
@@ -198,6 +269,13 @@ class PlayerActivity : AppCompatActivity(), PlayerHost {
         super.onStop()
         // Leaving the player (Home) ends the cast, like closing a picture-in-picture window.
         finish()
+    }
+
+    enum class Layout { SPLIT, PIP }
+
+    companion object {
+        /** Kept while the app runs, so the next cast opens in the layout last chosen. */
+        private var layout = Layout.SPLIT
     }
 
     override fun onDestroy() {

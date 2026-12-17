@@ -10,6 +10,8 @@ let pageState = null;   // what getState found on this tab
 let tvScreens = [];     // last status from the TV
 let target = null;      // chosen "Send to": a slot number, or "new"
 let maxScreens = 4;
+let tvLayout = "split"; // "split" or "pip" (corner), as the TV reports it
+let tvAudioSlot = 0;
 
 async function call(type, data = {}, timeoutMs = 15000) {
   const timeout = new Promise((_, reject) =>
@@ -65,23 +67,38 @@ function icon(name) {
   return svg;
 }
 
-/** A tiny picture of the TV's layout with one screen marked, matching how the TV splits. */
-function layoutIcon(count, index, isNew = false) {
+/**
+ * A tiny picture of the TV's layout with one screen marked, matching how the TV arranges them.
+ * In the corner layout, screen `big` fills the TV and the rest are insets down the right side.
+ */
+function layoutIcon(count, index, isNew = false, { corner = tvLayout === "pip", big = tvAudioSlot } = {}) {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", "0 0 26 16");
   svg.setAttribute("class", "layout");
   svg.setAttribute("aria-hidden", "true");
-  const cells = count <= 1 ? [[1, 1, 24, 14]]
+  let cells;
+  if (corner && count > 1) {
+    const main = Math.min(big, count - 1);
+    let k = 0;
+    cells = Array.from({ length: count }, (_, i) => (i === main ? [1, 1, 24, 14] : [16.5, 10.5 - 4.6 * k++, 7.5, 4]));
+    // Draw the big one first so the insets sit on top of it.
+    const order = [main, ...cells.keys()].filter((i, n, all) => all.indexOf(i) === n);
+    order.forEach((i) => svg.append(cell(cells[i], i, i !== main)));
+    return svg;
+  }
+  cells = count <= 1 ? [[1, 1, 24, 14]]
     : count === 2 ? [[1, 1, 11.5, 14], [13.5, 1, 11.5, 14]]
     : [[1, 1, 11.5, 6.5], [13.5, 1, 11.5, 6.5], [1, 8.5, 11.5, 6.5], [13.5, 8.5, 11.5, 6.5]].slice(0, count);
-  cells.forEach(([x, y, w, h], i) => {
-    const r = document.createElementNS(ns, "rect");
-    Object.entries({ x, y, width: w, height: h, rx: 1.5 }).forEach(([k, v]) => r.setAttribute(k, v));
-    if (i === index) r.setAttribute("class", isNew ? "new" : "me");
-    svg.append(r);
-  });
+  cells.forEach((c, i) => svg.append(cell(c, i, false)));
   return svg;
+
+  function cell([x, y, w, h], i, inset) {
+    const r = document.createElementNS(ns, "rect");
+    Object.entries({ x, y, width: w, height: h, rx: inset ? 1 : 1.5 }).forEach(([k, v]) => r.setAttribute(k, v));
+    r.setAttribute("class", [inset && "inset", i === index && (isNew ? "new" : "me")].filter(Boolean).join(" "));
+    return r;
+  }
 }
 
 /** Makes an element: el("div", { className: "x", dataset: { slot: 1 } }, child, "text"). */
@@ -220,6 +237,8 @@ function startPolling() {
       $("tv-chip").title = "Connected";
       tvScreens = st.screens || [];
       maxScreens = st.maxScreens || 4;
+      tvLayout = st.layout === "pip" ? "pip" : "split";
+      tvAudioSlot = st.audioSlot ?? 0;
       renderTargets(st.audioSlot ?? 0);
       renderScreens();
       if (st.update && st.update !== updateShown) {
@@ -247,7 +266,7 @@ let targetsSignature = "";
 /** "Send to": one button per screen on the TV, plus a new screen while there's room. */
 function renderTargets(audioSlot) {
   const screens = tvScreens;
-  const signature = JSON.stringify([screens.map((s) => [s.slot, s.title]), audioSlot, maxScreens]);
+  const signature = JSON.stringify([screens.map((s) => [s.slot, s.title]), audioSlot, maxScreens, tvLayout]);
   if (signature !== targetsSignature) {
     targetsSignature = signature;
     const valid = new Set([...screens.map((s) => s.slot), ...(screens.length < maxScreens ? ["new"] : [])]);
@@ -279,8 +298,9 @@ function renderScreens() {
   const multi = screens.length > 1;
   $("on-tv-head").hidden = screens.length === 0;
   $("stop-all").hidden = !multi;
+  renderLayoutSwitch(screens.length);
   // Rebuild the cards only when something structural changes, so clicks aren't lost mid-poll.
-  const signature = JSON.stringify(screens.map((s) => [s.slot, s.url, s.title, s.playing, s.audio, s.live, (s.queue || []).map((q) => q.url)]));
+  const signature = JSON.stringify([tvLayout, screens.map((s) => [s.slot, s.url, s.title, s.playing, s.audio, s.live, (s.queue || []).map((q) => q.url)])]);
   if (signature !== screensSignature) {
     screensSignature = signature;
     $("screens").replaceChildren(...screens.map((s, i) => screenCard(s, i, screens.length, multi)));
@@ -331,8 +351,8 @@ function screenCard(s, index, count, multi) {
       multi
         ? el("button", {
           className: "icon sound",
-          title: s.audio ? "This screen has the sound" : "Play this screen's sound",
-          attrs: { "aria-pressed": String(!!s.audio), "aria-label": s.audio ? "Has the sound" : "Move the sound here" },
+          title: s.audio ? "This screen has the sound" : tvLayout === "pip" ? "Make this the big screen, with sound" : "Play this screen's sound",
+          attrs: { "aria-pressed": String(!!s.audio), "aria-label": s.audio ? "Has the sound" : tvLayout === "pip" ? "Make this the big screen" : "Move the sound here" },
           onclick: (ev) => { if (!s.audio) run(ev.currentTarget, control("audio")); },
         }, icon(s.audio ? "sound" : "muted"))
         : null),
@@ -351,6 +371,33 @@ function screenCard(s, index, count, multi) {
       }, icon("laptop"), "Bring back"),
       iconButton("close", multi ? "Close this screen" : "Stop", control("close"))),
     queueBox);
+}
+
+/** Split / Corner switch: how the TV arranges several screens. Shown once something is playing. */
+function renderLayoutSwitch(count) {
+  const box = $("layout-switch");
+  box.hidden = count === 0;
+  if (box.hidden || box.dataset.layout === tvLayout) return;
+  box.dataset.layout = tvLayout;
+  const option = (value, label, title) => el("button", {
+    type: "button",
+    title,
+    attrs: { role: "radio", "aria-checked": String(tvLayout === value), "aria-label": label },
+    onclick: (ev) => {
+      if (tvLayout === value) return;
+      run(ev.currentTarget, async () => {
+        await call("control", { action: "pip", value: value === "pip" ? 1 : 0 });
+        tvLayout = value;
+        box.dataset.layout = "";
+        targetsSignature = screensSignature = "";
+        renderTargets(tvAudioSlot);
+        renderScreens();
+      });
+    },
+  }, layoutIcon(2, -1, false, { corner: value === "pip", big: 0 }));
+  box.replaceChildren(
+    option("split", "Split screen", "Split: screens side by side"),
+    option("pip", "Picture in picture", "Corner: one big, the rest small in the corner"));
 }
 
 // ---------- Actions ----------

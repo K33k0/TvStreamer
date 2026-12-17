@@ -5,6 +5,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -170,6 +171,22 @@ class Screen(private val context: Context) {
     }
 
     /** Shows or hides the title, outline and sound, depending on whether several screens share the TV. */
+    /** True while this screen's video is drawn above the others (a picture-in-picture inset). */
+    var onTop = false
+        private set
+
+    /**
+     * Videos draw in their own layer behind the app, so an inset needs its layer raised above the
+     * full-screen video. Android only applies this when the view is attached, so the caller must
+     * re-add [root] to its parent after a change. Returns true if it changed.
+     */
+    fun setOnTop(top: Boolean): Boolean {
+        if (top == onTop) return false
+        onTop = top
+        (playerView.videoSurfaceView as? SurfaceView)?.setZOrderMediaOverlay(top)
+        return true
+    }
+
     fun setRole(audible: Boolean, multi: Boolean) {
         this.audible = audible
         player?.volume = if (audible) volume else 0f
