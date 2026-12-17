@@ -64,6 +64,7 @@ class CastServer(
                     .put("name", deviceName())
                     .put("id", pairing.deviceId)
                     .put("paired", pairing.isValid(token(session)))
+                    .apply { Updater.available?.let { put("update", it.version) } }
             )
             "/pair" -> {
                 requirePost(session)
@@ -101,7 +102,7 @@ class CastServer(
                 val value = if (body.has("value")) body.getDouble("value") else null
                 json(PlaybackBridge.control(slotOf(body), body.getString("action"), value))
             }
-            "/status" -> json(PlaybackBridge.status())
+            "/status" -> json(PlaybackBridge.status().apply { Updater.available?.let { put("update", it.version) } })
             else -> error(Response.Status.NOT_FOUND, "No such endpoint")
         }
     }

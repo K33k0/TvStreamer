@@ -206,6 +206,8 @@ function chosenStream() {
 
 // ---------- The TV ----------
 
+let updateShown = "";
+
 function startPolling() {
   clearInterval(pollTimer);
   let reachable = null;
@@ -220,6 +222,10 @@ function startPolling() {
       maxScreens = st.maxScreens || 4;
       renderTargets(st.audioSlot ?? 0);
       renderScreens();
+      if (st.update && st.update !== updateShown) {
+        updateShown = st.update;
+        say(`TvStreamer ${st.update} is out. Open TvStreamer on the TV and choose Update.`);
+      }
     } catch (e) {
       $("tv-dot").className = "dot off";
       $("tv-chip").title = "Can't reach the TV";
