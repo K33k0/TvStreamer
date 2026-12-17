@@ -1,4 +1,4 @@
-package uk.forthewynne.tvstreamer
+﻿package uk.forthewynne.tvstreamer
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -58,7 +58,7 @@ class CastService : Service() {
         val notification = builder
             .setContentTitle(getString(R.string.app_name))
             .setContentText(getString(R.string.notification_text))
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(open)
             .setOngoing(true)
             .build()

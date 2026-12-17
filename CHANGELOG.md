@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- New TvStreamer icon (a picture landing on a TV) for the TV app and the browser extension,
+  plus a 16:9 banner for Android TV home screens. On Fire TV, sideloaded apps always show the
+  square icon in their tile.
 - "Bring back to laptop" closes only the screen it's pressed on (Alt+Shift+B: the screen
   with sound) and leaves the others playing.
 - Queueing a video leaves the browser video playing.
