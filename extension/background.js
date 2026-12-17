@@ -4,6 +4,7 @@ import {
   isMediaRequest, looksLikeLicense, pickStream, resolveRedirects, sessionHeaders,
 } from "./lib/streams.js";
 import { TvClient, pairWithTv } from "./lib/tv.js";
+import { scan, subnetsToSearch } from "./lib/discover.js";
 
 const PROBE_TIMEOUT_MS = 2000;
 
@@ -215,13 +216,51 @@ async function controlPageVideo(tabId, frameId, action, value) {
 // ---------- Settings and the TV ----------
 
 async function settings() {
-  return (await chrome.storage.local.get({ tvBase: "", token: "", tvName: "" }));
+  return (await chrome.storage.local.get({ tvBase: "", token: "", tvName: "", tvId: "" }));
 }
 
+/**
+ * A client for the paired TV. If nothing answers at its saved address (the router gave the TV a
+ * new IP), it searches the network for the same TV by id, saves the new address and retries.
+ */
 async function tvClient() {
   const s = await settings();
   if (!s.tvBase || !s.token) throw new Error("Pair with your TV first: open the TvStreamer popup.");
-  return new TvClient(s.tvBase, s.token);
+  const client = new TvClient(s.tvBase, s.token);
+  const request = client.request.bind(client);
+  client.request = async (...args) => {
+    try {
+      return await request(...args);
+    } catch (e) {
+      if (!e.unreachable || !s.tvId) throw e;
+      const base = await relocate(s);
+      if (!base || base === client.base) throw e;
+      client.base = base;
+      return request(...args);
+    }
+  };
+  return client;
+}
+
+const RELOCATE_COOLDOWN_MS = 60_000;
+let relocating = null;
+let lastFailedRelocate = 0;
+
+/** Finds the paired TV at a new address. One search at a time, and not again for a minute after a miss. */
+function relocate(s) {
+  if (relocating) return relocating;
+  if (Date.now() - lastFailedRelocate < RELOCATE_COOLDOWN_MS) return Promise.resolve(null);
+  relocating = (async () => {
+    const found = await scan(await subnetsToSearch([s.tvBase]), { firstHost: s.tvBase, stopWhen: (tv) => tv.id === s.tvId });
+    const tv = found.find((t) => t.id === s.tvId);
+    if (!tv) {
+      lastFailedRelocate = Date.now();
+      return null;
+    }
+    await chrome.storage.local.set({ tvBase: tv.base, tvName: tv.name || s.tvName });
+    return tv.base;
+  })().finally(() => { relocating = null; });
+  return relocating;
 }
 
 /**
@@ -383,14 +422,22 @@ const handlers = {
   },
   pair: ({ address, pin }) => pairWithTv(address, pin),
   async forget() {
-    await chrome.storage.local.remove(["tvBase", "token", "tvName"]);
+    await chrome.storage.local.remove(["tvBase", "token", "tvName", "tvId"]);
     return {};
   },
   async send({ tabId, streamUrl, mode, slot }) {
     return sendTab(await chrome.tabs.get(tabId), { streamUrl, mode, slot });
   },
   async status() {
-    return (await tvClient()).status();
+    const tv = await tvClient();
+    const status = await tv.status();
+    // Browsers paired before TVs had ids learn this one's now, so they can find it if its address changes.
+    const { tvId } = await settings();
+    if (!tvId) {
+      const info = await tv.info().catch(() => null);
+      if (info?.id) await chrome.storage.local.set({ tvId: info.id });
+    }
+    return status;
   },
   async control({ action, value, slot }) {
     const result = await (await tvClient()).control(action, value, slot);

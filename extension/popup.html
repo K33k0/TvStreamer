@@ -30,12 +30,19 @@
     <h2>Connect to your TV</h2>
     <ol class="steps">
       <li>Open <strong>TvStreamer</strong> on your TV.</li>
-      <li>Type the address and PIN it shows. It connects as soon as the PIN is in.</li>
+      <li>Pick your TV below and type the PIN it shows. It connects as soon as the PIN is in.</li>
     </ol>
+    <div class="found">
+      <p class="sub" id="scan-status" role="status">Looking for TVs on your network…</p>
+      <div class="tv-list" id="tv-list" role="radiogroup" aria-label="TVs found"></div>
+    </div>
     <form id="pair-form">
-      <label>TV address
-        <input id="address" placeholder="192.168.1.20" autocomplete="off" spellcheck="false" required>
-      </label>
+      <details id="manual">
+        <summary>Not listed? Type its address</summary>
+        <label>TV address
+          <input id="address" placeholder="192.168.1.20" autocomplete="off" spellcheck="false">
+        </label>
+      </details>
       <label>PIN
         <input id="pin" class="pin" inputmode="numeric" maxlength="4" placeholder="••••" autocomplete="off" required>
       </label>
