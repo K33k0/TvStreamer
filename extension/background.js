@@ -1,7 +1,7 @@
 // TvStreamer background worker: watches network traffic for video streams, and sends them to the TV.
 import {
   classify, cookieDomainsFor, cookieMatchesHost, describe, forwardableHeaders, hostOf,
-  isMediaRequest, looksLikeLicense, pickStream, sessionHeaders,
+  isMediaRequest, looksLikeLicense, pickStream, resolveRedirects, sessionHeaders,
 } from "./lib/streams.js";
 import { TvClient, pairWithTv } from "./lib/tv.js";
 
@@ -94,7 +94,12 @@ chrome.webRequest.onBeforeSendHeaders.addListener(
 chrome.webRequest.onHeadersReceived.addListener(
   (d) => {
     if (d.tabId < 0) return;
-    if (d.statusCode >= 300 && d.statusCode < 400) return; // wait for the redirect target
+    if (d.statusCode >= 300 && d.statusCode < 400) {
+      // Keep this hop's session too, then wait for the redirect target.
+      const hop = pendingRequests.get(d.requestId);
+      if (hop && (d.type === "media" || isMediaRequest(d.url))) recordSession(d.tabId, hostOf(d.url), hop.headers);
+      return;
+    }
     const req = pendingRequests.get(d.requestId);
     pendingRequests.delete(d.requestId);
     if (d.statusCode >= 400) return;
@@ -112,6 +117,22 @@ chrome.webRequest.onHeadersReceived.addListener(
 );
 
 chrome.webRequest.onErrorOccurred.addListener((d) => pendingRequests.delete(d.requestId), filter);
+
+// Remember where video requests were redirected, so the TV can skip straight to the final address.
+chrome.webRequest.onBeforeRedirect.addListener(
+  (d) => {
+    if (d.tabId < 0 || !d.redirectUrl) return;
+    if (d.type !== "media" && !isMediaRequest(d.url) && !classify(d.url)) return;
+    tabState(d.tabId).then((state) => {
+      state.redirects ||= {};
+      state.redirects[d.url] = d.redirectUrl;
+      const keys = Object.keys(state.redirects);
+      if (keys.length > 50) delete state.redirects[keys[0]];
+      saveTab(d.tabId);
+    });
+  },
+  filter,
+);
 
 // A new page in the tab: forget the old page's streams.
 chrome.webRequest.onBeforeRequest.addListener(
@@ -251,6 +272,13 @@ async function sendTab(tab, { streamUrl, mode = "replace", slot } = {}) {
   }
   if (!stream) {
     throw new Error("No video stream found on this page yet. Start the video playing for a few seconds, then try again.");
+  }
+  // If the browser was redirected (e.g. from a protected link to a CDN), send the final address:
+  // the first hop may be behind a bot check that only a real browser passes.
+  const finalUrl = resolveRedirects(stream.url, state.redirects);
+  if (finalUrl !== stream.url) {
+    const seen = state.streams.find((s) => s.url === finalUrl);
+    stream = { url: finalUrl, kind: seen?.kind || classify(finalUrl) || stream.kind, headers: { ...stream.headers, ...seen?.headers } };
   }
 
   const headers = { ...stream.headers };

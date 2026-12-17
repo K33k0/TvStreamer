@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The browser's whole session is forwarded per video server: every header it sent (cookies as
   sent, Origin, Referer, sec-fetch and client-hint headers), so the TV's requests match the
   browser's. Cookies from video players embedded from another site are included too.
+- When the browser was redirected to the video (for example, from a protected link to a CDN),
+  the TV is sent the final address, so it skips bot checks only a real browser can pass.
 - When a server refuses the TV, the error names the server and says whether a browser
   session for it was seen.
 
