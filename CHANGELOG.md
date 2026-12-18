@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- In the corner (picture-in-picture) layout, video titles show for 3 seconds when a video starts
+- When several videos share the TV, their titles show for 3 seconds when a video starts
   or the layout changes, then fade. A press on the remote or a command from
   the browser brings them back for another 3 seconds, so a corner video is just the picture.
 

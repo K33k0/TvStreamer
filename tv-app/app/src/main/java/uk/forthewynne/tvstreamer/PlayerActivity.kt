@@ -182,9 +182,9 @@ class PlayerActivity : AppCompatActivity(), PlayerHost {
             }
         }
         screens.forEachIndexed { i, s ->
-            // The big screen in the corner layout needs no outline: it's obvious. Titles there show
-            // for a few seconds after a change, then fade, so the insets cover as little as possible.
-            s.setRole(audible = i == audioIndex, multi = n > 1 && !(pip && i == audioIndex), titled = n > 1, brief = pip)
+            // The big screen in the corner layout needs no outline: it's obvious. Titles show for a
+            // few seconds after a change or a remote press, then fade, so they don't cover the video.
+            s.setRole(audible = i == audioIndex, multi = n > 1 && !(pip && i == audioIndex), titled = n > 1, brief = true)
         }
     }
 
@@ -229,7 +229,7 @@ class PlayerActivity : AppCompatActivity(), PlayerHost {
     // ---------- Remote control ----------
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // Any remote press brings the titles back for a moment (they fade again in the corner layout).
+        // Any remote press brings the titles back for a moment.
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) screens.forEach { it.showTitle() }
         val focused = screens.getOrNull(audioIndex) ?: return super.dispatchKeyEvent(event)
         val controlsShowing = focused.playerView.isControllerFullyVisible

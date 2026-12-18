@@ -250,8 +250,8 @@ class Screen(private val context: Context) {
     }
 
     /**
-     * [titled]: show the video's title on it. [brief]: only for a few seconds after a change
-     * (the corner layout, where the insets should cover as little as possible).
+     * [titled]: show the video's title on it. [brief]: only for a few seconds after a change,
+     * so it doesn't cover the video.
      */
     fun setRole(audible: Boolean, multi: Boolean, titled: Boolean = multi, brief: Boolean = false) {
         this.audible = audible
@@ -330,7 +330,7 @@ class Screen(private val context: Context) {
     private fun dp(v: Int) = (v * context.resources.displayMetrics.density).toInt()
 
     companion object {
-        /** How long a title shows in the corner layout before it fades. */
+        /** How long a title shows before it fades. */
         const val TITLE_MS = 3000L
 
         private const val TAG = "Screen"
