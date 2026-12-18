@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- When several videos share the TV, their titles show for 3 seconds when a video starts
+  or the layout changes, then fade. A press on the remote or a command from
+  the browser brings them back for another 3 seconds, so a corner video is just the picture.
+
 ## [0.5.0] - 2026-12-17
 
 ### Security
