@@ -68,6 +68,7 @@ class PlayerActivity : AppCompatActivity(), PlayerHost {
         if (action == "stop") return finish()
         val index = slot ?: audioIndex
         require(index in screens.indices) { "There is no screen ${index + 1}" }
+        screens.forEach { it.showTitle() } // so does a command from the browser
         val screen = screens[index]
         val p = screen.player
         when (action) {
@@ -181,9 +182,9 @@ class PlayerActivity : AppCompatActivity(), PlayerHost {
             }
         }
         screens.forEachIndexed { i, s ->
-            // The big screen in the corner layout needs no outline: it's obvious. No screen in the
-            // corner layout shows its title, so the insets cover as little as possible.
-            s.setRole(audible = i == audioIndex, multi = n > 1 && !(pip && i == audioIndex), titled = n > 1 && !pip)
+            // The big screen in the corner layout needs no outline: it's obvious. Titles there show
+            // for a few seconds after a change, then fade, so the insets cover as little as possible.
+            s.setRole(audible = i == audioIndex, multi = n > 1 && !(pip && i == audioIndex), titled = n > 1, brief = pip)
         }
     }
 
@@ -228,6 +229,8 @@ class PlayerActivity : AppCompatActivity(), PlayerHost {
     // ---------- Remote control ----------
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Any remote press brings the titles back for a moment (they fade again in the corner layout).
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) screens.forEach { it.showTitle() }
         val focused = screens.getOrNull(audioIndex) ?: return super.dispatchKeyEvent(event)
         val controlsShowing = focused.playerView.isControllerFullyVisible
         if (screens.size > 1 && !controlsShowing) {

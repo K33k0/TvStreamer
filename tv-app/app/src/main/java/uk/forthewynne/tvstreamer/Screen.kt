@@ -167,6 +167,7 @@ class Screen(private val context: Context) {
         current = request
         playerView.player = p
         label.text = request.title
+        showTitle()
     }
 
     /** Plays now if nothing is playing (or the video has finished), otherwise adds to the end of the queue. */
@@ -234,12 +235,32 @@ class Screen(private val context: Context) {
         return true
     }
 
-    /** [titled]: show the video's title on it (split layout only; insets in the corner stay clean). */
-    fun setRole(audible: Boolean, multi: Boolean, titled: Boolean = multi) {
+    private var titled = false
+    private var briefTitle = false
+    private val hideTitle = Runnable { label.animate().alpha(0f).setDuration(400).withEndAction { label.visibility = View.GONE } }
+
+    /** Shows the title; with [briefTitle] it fades out after [TITLE_MS]. */
+    fun showTitle() {
+        label.removeCallbacks(hideTitle)
+        label.animate().cancel()
+        if (!titled) { label.visibility = View.GONE; return }
+        label.alpha = 1f
+        label.visibility = View.VISIBLE
+        if (briefTitle) label.postDelayed(hideTitle, TITLE_MS)
+    }
+
+    /**
+     * [titled]: show the video's title on it. [brief]: only for a few seconds after a change
+     * (the corner layout, where the insets should cover as little as possible).
+     */
+    fun setRole(audible: Boolean, multi: Boolean, titled: Boolean = multi, brief: Boolean = false) {
         this.audible = audible
         player?.volume = if (audible) volume else 0f
         outline.visibility = if (audible && multi) View.VISIBLE else View.GONE
-        label.visibility = if (titled) View.VISIBLE else View.GONE
+        val changed = titled != this.titled || brief != briefTitle
+        this.titled = titled
+        briefTitle = brief
+        if (changed) showTitle()
         if (!audible) playerView.hideController()
     }
 
@@ -309,6 +330,9 @@ class Screen(private val context: Context) {
     private fun dp(v: Int) = (v * context.resources.displayMetrics.density).toInt()
 
     companion object {
+        /** How long a title shows in the corner layout before it fades. */
+        const val TITLE_MS = 3000L
+
         private const val TAG = "Screen"
 
         /**

@@ -9,8 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Videos in the corner (picture-in-picture) layout no longer show their title, so a corner
-  video is just the picture.
+- In the corner (picture-in-picture) layout, video titles show for 3 seconds when a video starts
+  or the layout changes, then fade. A press on the remote or a command from
+  the browser brings them back for another 3 seconds, so a corner video is just the picture.
 
 ## [0.5.0] - 2026-12-17
 
