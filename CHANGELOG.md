@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Videos in the corner (picture-in-picture) layout no longer show their title, so a corner
+  video is just the picture.
+
 ## [0.5.0] - 2026-12-17
 
 ### Security

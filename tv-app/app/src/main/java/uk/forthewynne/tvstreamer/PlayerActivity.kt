@@ -181,8 +181,9 @@ class PlayerActivity : AppCompatActivity(), PlayerHost {
             }
         }
         screens.forEachIndexed { i, s ->
-            // The big screen in the corner layout needs no label or outline: it's obvious.
-            s.setRole(audible = i == audioIndex, multi = n > 1 && !(pip && i == audioIndex))
+            // The big screen in the corner layout needs no outline: it's obvious. No screen in the
+            // corner layout shows its title, so the insets cover as little as possible.
+            s.setRole(audible = i == audioIndex, multi = n > 1 && !(pip && i == audioIndex), titled = n > 1 && !pip)
         }
     }
 

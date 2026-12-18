@@ -234,11 +234,12 @@ class Screen(private val context: Context) {
         return true
     }
 
-    fun setRole(audible: Boolean, multi: Boolean) {
+    /** [titled]: show the video's title on it (split layout only; insets in the corner stay clean). */
+    fun setRole(audible: Boolean, multi: Boolean, titled: Boolean = multi) {
         this.audible = audible
         player?.volume = if (audible) volume else 0f
         outline.visibility = if (audible && multi) View.VISIBLE else View.GONE
-        label.visibility = if (multi) View.VISIBLE else View.GONE
+        label.visibility = if (titled) View.VISIBLE else View.GONE
         if (!audible) playerView.hideController()
     }
 
